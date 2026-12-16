@@ -1,5 +1,5 @@
-/* One MK service site: prices, upcoming sessions and the sign-up form.
-   The words live in the page; dates, prices and where sign-ups go live in that site's config.js. */
+/* One MK page: prices, upcoming sessions and its forms. Used by every service site and by the MK Beta page.
+   The words live in the page; dates, prices and where sign-ups go live in that page's config.js. */
 (function (M) {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
@@ -43,58 +43,65 @@
     if ($('join-p')) $('join-p').textContent = 'Tell us a little about yourself and we’ll save you a place.';
   }
 
-  // ---------- sign-up ----------
-  var form = $('join');
-  if (!form) return;
-  var out = $('join-after'), send = $('join-send'), direct = !!M.signupUrl, emailBox = $('join-email');
-  var emailIn = emailBox ? emailBox.querySelector('input') : null;
-  if (emailBox) emailBox.hidden = !direct;
-  send.textContent = direct ? 'Put my name down' : 'Write my email';
-  if ($('join-how')) $('join-how').hidden = direct;
+  // ---------- forms: sign-up, and on the MK Beta page joining and feedback ----------
+  // Every <form class="join"> works the same way. Each field or fieldset marked data-label becomes one line of a message.
+  // The message is posted to signupUrl if config.js sets one; otherwise it opens the visitor's email app, ready to send.
+  // A form can set its own words: data-ask (the opening line), data-subject, data-send and data-done (the button when it
+  // posts directly), data-empty (said when nothing is filled in), data-kind (posted along; "signup" unless set) and
+  // data-email="optional" (an email address is asked for but not needed).
+  each('form.join', function (form) {
+    var q = function (sel) { return form.querySelector(sel); };
+    var out = q('.after'), send = q('button:not([type="button"])'), err = q('.err'), how = q('.note'), direct = !!M.signupUrl;
+    var emailIn = q('input[type="email"]'), emailBox = emailIn ? emailIn.closest('.field') : null;
+    var main = form.id === 'join', sendWords = form.dataset.send || 'Put my name down';
+    if (emailBox) emailBox.hidden = !direct;
+    send.textContent = direct ? sendWords : 'Write my email';
+    if (how) how.hidden = direct;
 
-  // Every field or fieldset marked data-label becomes one line of the message, in page order.
-  function rows() {
-    var list = picked ? ['Session: ' + picked] : [];
-    Array.prototype.forEach.call(form.querySelectorAll('[data-label]'), function (n) {
-      if (n.closest('[hidden]')) return;
-      var v;
-      if (n.tagName === 'FIELDSET') v = Array.prototype.filter.call(n.querySelectorAll('input'), function (i) { return i.checked; }).map(function (i) { return i.value; }).join(', ');
-      else if (n.type === 'checkbox') v = n.checked ? 'Yes' : '';
-      else v = n.value.trim();
-      if (v) list.push(n.dataset.label + ': ' + v);
-    });
-    return list;
-  }
-  function message() {
-    var ask = live ? (M.askLive || 'I’d like to join a session.') : (M.ask || 'I’d like to join the first session.');
-    return 'Hi ' + M.name + ',\n\n' + ask + '\n\n' + rows().join('\n') + '\n\nThanks';
-  }
-  form.addEventListener('submit', function (e) {
-    e.preventDefault();
-    var err = $('join-err'), first = form.querySelector('[data-required]'), need = null;
-    if (first && !first.value.trim()) need = [first.dataset.required, first];
-    else if (direct && emailIn && !/^\S+@\S+\.\S+$/.test(emailIn.value.trim())) need = ['Add an email address so we can reply.', emailIn];
-    err.hidden = !need;
-    if (need) { err.textContent = need[0]; need[1].focus(); return; }
-    var text = message(), who = first ? first.value.trim() : '';
-    if (direct) {
-      send.disabled = true; send.textContent = 'Sending…';
-      fetch(M.signupUrl, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ service: M.name, email: emailIn ? emailIn.value.trim() : '', message: text }) })
-        .then(function (r) { if (!r.ok) throw new Error(r.status); form.reset(); send.textContent = 'You’re on the list'; })
-        .catch(function () { send.disabled = false; send.textContent = 'Put my name down'; fallback(text, 'That didn’t send. Copy your message and email it to '); });
-      return;
+    function rows() {
+      var list = main && picked ? ['Session: ' + picked] : [];
+      Array.prototype.forEach.call(form.querySelectorAll('[data-label]'), function (n) {
+        if (n.closest('[hidden]')) return;
+        var v;
+        if (n.tagName === 'FIELDSET') v = Array.prototype.filter.call(n.querySelectorAll('input'), function (i) { return i.checked; }).map(function (i) { return i.value; }).join(', ');
+        else if (n.type === 'checkbox') v = n.checked ? 'Yes' : '';
+        else v = n.value.trim();
+        if (v) list.push(n.dataset.label + ': ' + v);
+      });
+      return list;
     }
-    fallback(text, 'Email app not opening? Copy your message and send it to ');
-    location.href = 'mailto:' + M.address() + '?subject=' + encodeURIComponent(M.name + (who ? ': ' + who : '')) + '&body=' + encodeURIComponent(text);
+    function message() {
+      var ask = form.dataset.ask || (live ? (M.askLive || 'I’d like to join a session.') : (M.ask || 'I’d like to join the first session.'));
+      return 'Hi ' + M.name + ',\n\n' + ask + '\n\n' + rows().join('\n') + '\n\nThanks';
+    }
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var first = q('[data-required]'), email = emailIn ? emailIn.value.trim() : '', need = null;
+      if (first && !first.value.trim()) need = [first.dataset.required, first];
+      else if (!rows().length) need = [form.dataset.empty || 'Fill in an answer first.', q('input, textarea')];
+      else if (direct && emailIn && (email || form.dataset.email !== 'optional') && !/^\S+@\S+\.\S+$/.test(email)) need = ['Add an email address so we can reply.', emailIn];
+      err.hidden = !need;
+      if (need) { err.textContent = need[0]; need[1].focus(); return; }
+      var text = message(), who = first ? first.value.trim() : '';
+      if (direct) {
+        send.disabled = true; send.textContent = 'Sending…';
+        fetch(M.signupUrl, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ service: M.name, kind: form.dataset.kind || 'signup', email: email, message: text }) })
+          .then(function (r) { if (!r.ok) throw new Error(r.status); form.reset(); send.textContent = form.dataset.done || 'You’re on the list'; })
+          .catch(function () { send.disabled = false; send.textContent = sendWords; fallback(text, 'That didn’t send. Copy your message and email it to '); });
+        return;
+      }
+      fallback(text, 'Email app not opening? Copy your message and send it to ');
+      location.href = 'mailto:' + M.address() + '?subject=' + encodeURIComponent((form.dataset.subject || M.name) + (who ? ': ' + who : '')) + '&body=' + encodeURIComponent(text);
+    });
+    function fallback(text, lead) {
+      var copy = out.querySelector('button');
+      out.hidden = false; out.querySelector('p').textContent = lead + M.address();
+      copy.textContent = 'Copy message';
+      copy.onclick = function () {
+        var done = function () { copy.textContent = 'Copied'; };
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, manual); else manual();
+        function manual() { var t = document.createElement('textarea'); t.value = text; t.style.cssText = 'position:fixed;opacity:0'; document.body.appendChild(t); t.select(); try { if (document.execCommand('copy')) done(); } catch (x) { /* leave the button as it was */ } t.remove(); }
+      };
+    }
   });
-  function fallback(text, lead) {
-    out.hidden = false; $('join-lead').textContent = lead + M.address();
-    var copy = $('join-copy');
-    copy.textContent = 'Copy message';
-    copy.onclick = function () {
-      var done = function () { copy.textContent = 'Copied'; };
-      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, manual); else manual();
-      function manual() { var t = document.createElement('textarea'); t.value = text; t.style.cssText = 'position:fixed;opacity:0'; document.body.appendChild(t); t.select(); try { if (document.execCommand('copy')) done(); } catch (x) { /* leave the button as it was */ } t.remove(); }
-    };
-  }
 })(window.MK);

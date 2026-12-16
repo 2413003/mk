@@ -1,4 +1,4 @@
-/* MK service sites and the hub page. Layout only; colours and type come from mk.css. */
+/* MK service sites and the MK Beta page. Layout only; colours and type come from mk.css. */
 
 /* ---------- Hero ---------- */
 .hero { margin: 4px 8px 0; border-radius: 24px; overflow: clip; }
@@ -64,6 +64,7 @@
 .steps li::before { content: counter(step); position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--wash); color: var(--blue-deep); font: 700 17px/1 var(--font); }
 .steps strong { display: block; font-weight: 600; }
 .steps span { color: var(--mute); }
+@media (min-width: 900px) { .steps.across { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 40px; max-width: none; } }
 
 /* ---------- Sign-up band ---------- */
 .end { margin: 72px 8px 0; border-radius: 24px; scroll-margin-top: 72px; }
@@ -93,14 +94,23 @@
 .ask .faq { margin-top: 24px; }
 @media (min-width: 900px) { .ask { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.9fr); gap: 56px; align-items: start; } .ask .faq { margin-top: 0; } }
 
-/* ---------- Hub page: every MK service ---------- */
+/* ---------- MK Beta ---------- */
+/* The tag above a new service's headline: it is part of MK Beta. */
+.tag { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; margin: 0 0 16px; padding: 6px 16px 6px 6px; border-radius: 999px; background: rgba(255, 255, 255, .16); color: #fff; font: 500 15px/1.25 var(--font); text-decoration: none; transition: background-color .15s; }
+.tag b { padding: 7px 12px; border-radius: 999px; background: #fff; color: var(--blue-deep); font-weight: 700; white-space: nowrap; }
+.tag:hover { background: rgba(255, 255, 255, .26); }
+/* A form on a white section instead of the accent band: the feedback form. */
+.join.plain { background: var(--panel); }
+
+/* ---------- Lists of services (the MK Beta page), and the page-not-found message ---------- */
 .hub { padding: 48px 0 0; }
 .hub h1 { max-width: 12em; }
-.svcs { margin-top: 36px; border-top: 1px solid var(--line); }
+.svcs { margin-top: 28px; border-top: 1px solid var(--line); }
 .svc { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 16px; min-height: 92px; padding: 18px 4px; border-bottom: 1px solid var(--line); text-decoration: none; }
 .svc strong { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font: 700 clamp(21px, 2.6vw, 26px)/1.2 var(--font); letter-spacing: -.015em; }
 .svc span { grid-column: 1; color: var(--mute); text-wrap: pretty; }
 .svc svg { grid-column: 2; grid-row: 1 / span 2; width: 22px; height: 22px; fill: none; stroke: #a1a1a6; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; transition: transform .15s, stroke .15s; }
 .svc:hover svg { stroke: var(--ink); transform: translateX(3px); }
 .svc em { padding: 5px 11px; border-radius: 999px; background: var(--wash); color: var(--blue-deep); font: 600 14px/1.2 var(--font); font-style: normal; letter-spacing: 0; }
+.svc em.on { background: var(--ink); color: #fff; }
 @media (min-width: 768px) { .hub { padding-top: 72px; } .svc { min-height: 104px; padding: 22px 8px; } }

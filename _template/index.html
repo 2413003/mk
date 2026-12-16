@@ -1,7 +1,10 @@
 <!DOCTYPE html>
 <!-- MK service site template. This folder is not published (its name starts with an underscore).
+     Every new service starts in MK Beta: /index.html, the front page of this repo, also called the hub page.
      To make a new site: copy this folder to /<short-name>/, delete this comment from the copy, fill in every placeholder in
-     both files, set the accent colours, then add the service to /index.html (the hub) and /sitemap.xml.
+     both files, set the accent colours, then add the service to the top of the "In beta now" list in /index.html, marked
+     Starting soon, and to /sitemap.xml. Keep the MK Beta tag above the headline and the MK Beta and Feedback links: the
+     Feedback links find the service by its folder name, so they need no editing.
      Before pushing, search the new folder: the word REPLACE must not appear anywhere in it.
      Until Galen has agreed a date, place and price, leave config.js sessions and prices empty: the page then says the
      first sessions are being planned and only takes sign-ups. Say only what is true today; delete any block you cannot fill.
@@ -42,12 +45,13 @@
 </div>
 <nav class="mkh-panel" id="mkh-menu" aria-label="Menu" hidden><div class="mkh-panel-in">
 <div class="mkh-group"><p class="mkh-gh" id="mkh-g0">MK REPLACE_NAME</p><ul aria-labelledby="mkh-g0"><li><a href="#join" data-sessions>Sessions<small>REPLACE a few words on what a session is</small></a></li><li><a href="#get">What you get</a></li><li><a href="#why">Why choose it</a></li><li><a href="#questions">Common questions</a></li></ul></div>
-<div class="mkh-group"><p class="mkh-gh" id="mkh-g1">MK</p><ul aria-labelledby="mkh-g1"><li><a href="../">All MK services<small>Everything MK runs in Milton Keynes</small></a></li><li><a href="#join" data-contact>Contact</a></li></ul></div>
+<div class="mkh-group"><p class="mkh-gh" id="mkh-g1">MK Beta</p><ul aria-labelledby="mkh-g1"><li><a href="../">All beta services<small>New MK services to try first</small></a></li><li><a href="../#feedback" data-feedback>Give feedback<small>Tell us what to change</small></a></li><li><a href="#join" data-contact>Contact</a></li></ul></div>
 </div></nav><div class="mkh-scrim" aria-hidden="true"></div></div></header>
 
 <main id="main">
 <section class="hero squared on-blue"><div class="hero-in">
-<div><h1>REPLACE the headline, under eight words.</h1>
+<div><a class="tag" href="../"><b>MK Beta</b>New. Help shape it</a>
+<h1>REPLACE the headline, under eight words.</h1>
 <p class="hero-lede">REPLACE two sentences: what it is, who it is for, and that it is in Milton Keynes.</p>
 <div class="btns"><a class="btn light" href="#join" data-sessions data-cta>Join the first session</a><a class="btn ghost" href="#get">What you get</a></div></div>
 <ul class="facts">
@@ -104,11 +108,12 @@
 <details data-before-live><summary>What does it cost?</summary><p>The price will be on this page before the first session. Putting your name down costs nothing and commits you to nothing.</p></details>
 <details><summary>REPLACE a question</summary><p>REPLACE the answer.</p></details>
 <details><summary>REPLACE a question</summary><p>REPLACE the answer.</p></details>
+<details><summary>What does beta mean?</summary><p>MK REPLACE_NAME is new, so it starts in <a href="../">MK Beta</a>, where new MK services are tried first. Join early, then <a href="../#feedback" data-feedback>tell us what to change</a>.</p></details>
 </div></div></section>
 </main>
 
 <footer class="foot"><div class="wrap">
-<nav aria-label="Footer"><a href="#join" data-sessions>Sessions</a><a href="#get">What you get</a><a href="#questions">Questions</a><a href="#join" data-contact>Contact</a><a href="../">All MK services</a></nav>
+<nav aria-label="Footer"><a href="#join" data-sessions>Sessions</a><a href="#get">What you get</a><a href="#questions">Questions</a><a href="#join" data-contact>Contact</a><a href="../#feedback" data-feedback>Feedback</a><a href="../">MK Beta</a></nav>
 <p>© MK Chess Ltd</p>
 </div></footer>
 </body>

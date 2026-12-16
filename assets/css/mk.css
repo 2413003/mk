@@ -59,9 +59,10 @@ h3 { font: 700 20px/1.3 var(--font); letter-spacing: -.01em; }
 .field { display: block; }
 .field > span, .legend { display: block; padding: 0; margin-bottom: 8px; font: 600 16px/1.35 var(--font); }
 .field small, .legend small { font-weight: 400; font-size: 1em; color: var(--mute); }
-.field input, .field select { -webkit-appearance: none; appearance: none; display: block; width: 100%; min-height: 50px; padding: 10px 14px; border: 1px solid #c7c7cc; border-radius: 12px; background-color: #fff; font: 400 17px/1.3 var(--font); }
+.field input, .field select, .field textarea { -webkit-appearance: none; appearance: none; display: block; width: 100%; min-height: 50px; padding: 10px 14px; border: 1px solid #c7c7cc; border-radius: 12px; background-color: #fff; font: 400 17px/1.3 var(--font); }
+.field textarea { min-height: 112px; padding-top: 12px; line-height: 1.45; resize: vertical; }
 .field select { padding-right: 38px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 10' fill='none' stroke='%231d1d1f' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 2l6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 14px center; background-size: 12px; text-overflow: ellipsis; }
-.field input:focus-visible, .field select:focus-visible { outline: 3px solid var(--blue); outline-offset: 0; border-color: transparent; border-radius: 12px; }
+.field input:focus-visible, .field select:focus-visible, .field textarea:focus-visible { outline: 3px solid var(--blue); outline-offset: 0; border-color: transparent; border-radius: 12px; }
 .err { margin-bottom: 12px; color: var(--red); font-weight: 600; font-size: 16px; }
 
 /* ---------- Header (as on mkchess.co.uk) ---------- */

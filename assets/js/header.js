@@ -1,5 +1,5 @@
 /* MK site header, same behaviour as mkchess.co.uk: open and close the menu, and on phones
-   slide away while scrolling down, back on any scroll up. Also fills in the contact links. */
+   slide away while scrolling down, back on any scroll up. Also fills in the contact and feedback links. */
 (function (M) {
   'use strict';
   var host = document.querySelector('.mkh-host');
@@ -67,4 +67,7 @@
   if (M.live()) document.querySelectorAll('a[data-sessions]').forEach(function (a) { a.setAttribute('href', '#sessions'); });
   // The contact address is only put together in the browser.
   if (M.mail) document.querySelectorAll('a[data-contact]').forEach(function (a) { a.setAttribute('href', 'mailto:' + M.address() + '?subject=' + encodeURIComponent(M.name)); });
+  // A Feedback link on a service's page tells the MK Beta page which service it came from: the name of the service's folder.
+  var folder = location.pathname.replace(/\/(index\.html)?$/, '').split('/').pop();
+  document.querySelectorAll('a[data-feedback]').forEach(function (a) { a.setAttribute('href', a.getAttribute('href').replace('#', '?about=' + encodeURIComponent(folder) + '#')); });
 })(window.MK);
