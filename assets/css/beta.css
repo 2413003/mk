@@ -1,0 +1,103 @@
+/* MK Beta page only: the landing page, set out like a product page.
+   One idea carries it: the nine-dot MK mark under the headline, where every colour is a service.
+   The rest of the page stays black, white and grey, so the services bring the colour.
+   Type, buttons, fields, the header and the footer come from mk.css; the form card comes from site.css. */
+:root { --blue: #1d1d1f; --blue-deep: #000; --wash: #f0f0f3; --square: #e3e3e8; --mist: #f5f5f7; --idle: #e8e8ed; }
+
+/* ---------- Header: the name, the page's sections on wide screens, and one thing to do ---------- */
+.beta .mkh-nav { display: none; }
+@media (min-width: 900px) { .beta .mkh-nav { display: flex; } }
+.mkh-join { position: relative; display: inline-flex; align-items: center; min-height: 36px; padding: 0 17px; border-radius: 999px; background: var(--ink); color: #fff; font: 600 15px/1 var(--font); text-decoration: none; transition: background-color .15s; }
+.mkh-join::after { content: ''; position: absolute; inset: -5px -4px; }          /* a full-size target for a thumb */
+.mkh-join:hover { background: #000; }
+
+/* ---------- Hero ---------- */
+.b-hero { padding: clamp(36px, 6vw, 80px) 0 clamp(72px, 10vw, 136px); text-align: center; }
+.b-hero h1 { max-width: 9.4em; margin: 0 auto; font: 700 clamp(34px, 11.2vw, 112px)/.98 var(--font); letter-spacing: -.05em; }
+.b-lede { max-width: 34em; margin: clamp(18px, 2.4vw, 30px) auto 0; font: 400 clamp(18px, 2.1vw, 24px)/1.42 var(--font); color: var(--mute); text-wrap: balance; }
+.b-cta { display: flex; flex-direction: column; align-items: center; gap: 6px; margin-top: clamp(24px, 3vw, 38px); }
+.b-cta .btn { min-height: 54px; padding: 14px 30px; }
+.b-more { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 6px; font: 600 17px/1.2 var(--font); text-decoration: none; }
+.b-more svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.b-more:hover { text-decoration: underline; text-underline-offset: 4px; }
+@media (min-width: 560px) { .b-cta { flex-direction: row; justify-content: center; gap: 26px; } }
+
+/* The nine dots. beta.js lights one for each service on the page, in that service's colour; the grey ones are still to come. */
+.dots { display: grid; grid-template-columns: repeat(3, 1fr); gap: clamp(16px, 3vw, 32px); width: min(60vw, 384px); margin: clamp(48px, 7vw, 92px) auto 0; }
+.dots i { aspect-ratio: 1; border-radius: 50%; background: var(--idle); }
+.dots i.on { background: var(--c); box-shadow: 0 20px 34px -18px var(--c); }
+.b-cap { margin-top: clamp(28px, 4vw, 44px); font-size: 16px; line-height: 1.45; color: var(--mute); }
+.b-cap a { display: inline-block; color: var(--ink); font-weight: 600; text-underline-offset: 3px; }
+
+/* The page's one piece of movement: the words settle, the dots arrive, then the services switch on one by one. */
+@media (prefers-reduced-motion: no-preference) {
+  .b-hero h1, .b-lede, .b-cta { animation: b-rise .9s cubic-bezier(.2, .8, .2, 1) both; }
+  .b-lede { animation-delay: .08s; }
+  .b-cta { animation-delay: .16s; }
+  .dots i { animation: b-dot .8s cubic-bezier(.2, 1.25, .4, 1) var(--p, .2s) both; }
+  .dots i.on { animation: b-dot .8s cubic-bezier(.2, 1.25, .4, 1) var(--p, .2s) both, b-light .7s ease var(--t, 1s) both; }   /* --t is set by beta.js */
+  .dots i:nth-child(2) { --p: .25s; } .dots i:nth-child(3) { --p: .30s; } .dots i:nth-child(4) { --p: .35s; } .dots i:nth-child(5) { --p: .40s; }
+  .dots i:nth-child(6) { --p: .45s; } .dots i:nth-child(7) { --p: .50s; } .dots i:nth-child(8) { --p: .55s; } .dots i:nth-child(9) { --p: .60s; }
+}
+@keyframes b-rise { from { opacity: 0; transform: translateY(18px); } }
+@keyframes b-dot { from { opacity: 0; transform: scale(.3); } }
+@keyframes b-light { from { background-color: var(--idle); box-shadow: 0 0 0 0 transparent; } }
+
+/* ---------- Sections: white, mist and one black band ---------- */
+.b-sec { padding: clamp(80px, 11vw, 152px) 0; scroll-margin-top: -84px; }   /* a link to a section lands on its top edge: this undoes the room mk.css leaves for the header */
+.b-sec.b-after { padding-top: 0; }                      /* a white section straight after another white one */
+.b-mist { background: var(--mist); }
+.b-black { background: #000; color: #fff; }
+.b-head { max-width: 840px; margin: 0 auto; text-align: center; }
+.b-head h2 { font: 700 clamp(36px, 6.4vw, 72px)/1.02 var(--font); letter-spacing: -.045em; }
+.b-head p { max-width: 32em; margin: clamp(14px, 1.8vw, 22px) auto 0; font: 400 clamp(17px, 1.9vw, 21px)/1.45 var(--font); color: var(--mute); text-wrap: balance; }
+.b-black .b-head p { color: #a1a1a6; }
+.b-black ::selection { background: #fff; color: #000; }
+
+/* ---------- In beta now: one tile per service, in the service's own colours ---------- */
+.tiles { display: flex; flex-wrap: wrap; gap: 12px; margin-top: clamp(36px, 5vw, 64px); }
+.svc { position: relative; isolation: isolate; overflow: hidden; flex: 1 1 320px; display: flex; flex-direction: column; align-items: flex-start; min-height: 216px; padding: 22px; border-radius: 28px;
+  background: var(--c, #1d1d1f); background: linear-gradient(150deg, var(--c, #1d1d1f) 30%, var(--c2, var(--c, #1d1d1f))); color: #fff; text-decoration: none; }
+.svc::after { content: ''; position: absolute; z-index: -1; right: -6%; bottom: -40%; width: min(60%, 440px); aspect-ratio: 1; border-radius: 24%; background: rgba(255, 255, 255, .09); transform: rotate(-12deg); }   /* the service's rounded-square mark, writ large */
+.svc em { padding: 7px 12px; border-radius: 999px; background: rgba(255, 255, 255, .2); font: 600 14px/1.1 var(--font); font-style: normal; }
+.svc em.on { background: #fff; color: var(--c, #1d1d1f); }
+.svc strong { margin-top: auto; padding-top: 52px; font: 700 clamp(28px, 3.6vw, 38px)/1.04 var(--font); letter-spacing: -.035em; }
+.svc span { margin-top: 8px; max-width: 24em; font-size: 17px; line-height: 1.4; color: rgba(255, 255, 255, .9); text-wrap: pretty; }
+.svc svg { position: absolute; top: 18px; right: 18px; width: 40px; height: 40px; padding: 11px; border-radius: 50%; background: rgba(255, 255, 255, .2); fill: none; stroke: #fff; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; transition: background-color .2s, stroke .2s; }
+.svc:hover svg, .svc:focus-visible svg { background: #fff; stroke: var(--c, #1d1d1f); }
+.svc:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; border-radius: 28px; }
+/* The newest service leads, full width. */
+.svc:first-child { flex-basis: 100%; min-height: clamp(300px, 40vw, 460px); padding: clamp(22px, 4vw, 48px); }
+.svc:first-child strong { font-size: clamp(38px, 8vw, 88px); letter-spacing: -.05em; }
+.svc:first-child span { font-size: clamp(17px, 2vw, 23px); }
+.svc:first-child svg { top: clamp(18px, 4vw, 44px); right: clamp(18px, 4vw, 44px); width: clamp(40px, 5vw, 56px); height: clamp(40px, 5vw, 56px); padding: clamp(11px, 1.4vw, 16px); }
+/* The empty slot: what comes next is open. */
+.b-next { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: 4px 12px; margin-top: 12px; padding: 26px 22px; border: 2px dashed #c7c7cc; border-radius: 28px; text-align: center; text-decoration: none; transition: border-color .2s; }
+.b-next strong { font: 700 clamp(20px, 2.4vw, 26px)/1.2 var(--font); letter-spacing: -.02em; }
+.b-next span { color: var(--mute); }
+.b-next:hover { border-color: var(--ink); }
+
+/* ---------- How it works: three steps in order, set in type ---------- */
+.b-steps { max-width: 880px; margin: clamp(36px, 5vw, 64px) auto 0; counter-reset: step; border-top: 1px solid var(--line); }
+.b-steps li { counter-increment: step; display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: clamp(16px, 3vw, 40px); padding: clamp(24px, 3.4vw, 40px) 0; border-bottom: 1px solid var(--line); }
+.b-steps li::before { content: counter(step); grid-row: 1 / span 2; min-width: .72em; font: 700 clamp(40px, 6vw, 72px)/.95 var(--font); letter-spacing: -.05em; color: #8e8e93; }
+.b-steps strong { font: 700 clamp(28px, 4.6vw, 54px)/1.03 var(--font); letter-spacing: -.045em; }
+.b-steps span { grid-column: 2; margin-top: clamp(8px, 1vw, 14px); max-width: 32em; font-size: clamp(17px, 1.8vw, 20px); line-height: 1.45; color: var(--mute); text-wrap: pretty; }
+
+/* ---------- The two forms: joining (on black) and feedback (on mist) ---------- */
+.beta .join { max-width: 640px; margin: clamp(36px, 5vw, 64px) auto 0; padding: clamp(22px, 4vw, 40px); border-radius: 28px; text-align: left; }
+.beta .join .btn { width: 100%; min-height: 54px; }
+
+/* ---------- More from MK: the services that are not in beta ---------- */
+.apps { max-width: 760px; margin: clamp(28px, 4vw, 52px) auto 0; border-top: 1px solid var(--line); }
+.app { display: grid; grid-template-columns: 52px minmax(0, 1fr) 20px; align-items: center; column-gap: 16px; min-height: 92px; padding: 18px 4px; border-bottom: 1px solid var(--line); text-decoration: none; }
+.app i { grid-row: 1 / span 2; width: 52px; height: 52px; border-radius: 15px; background: var(--c, var(--idle)); }
+.app strong { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; align-self: end; font: 700 clamp(19px, 2.2vw, 22px)/1.2 var(--font); letter-spacing: -.015em; }
+.app em { padding: 4px 10px; border-radius: 999px; background: var(--mist); font: 600 13px/1.2 var(--font); font-style: normal; letter-spacing: 0; }
+.app span { grid-column: 2; align-self: start; margin-top: 2px; font-size: 16px; line-height: 1.4; color: var(--mute); }
+.app svg { grid-column: 3; grid-row: 1 / span 2; width: 20px; height: 20px; fill: none; stroke: #a1a1a6; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; transition: stroke .15s; }
+.app:hover svg { stroke: var(--ink); }
+
+/* ---------- Questions and footer ---------- */
+.b-faq { max-width: 760px; margin: clamp(28px, 4vw, 52px) auto 0; }
+.beta .foot { margin-top: 0; }

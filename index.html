@@ -17,62 +17,59 @@
 <link rel="preload" as="font" type="font/woff2" href="assets/fonts/sora.woff2" crossorigin>
 <link rel="stylesheet" href="assets/css/mk.css">
 <link rel="stylesheet" href="assets/css/site.css">
-<style>:root { --blue: #1d1d1f; --blue-deep: #000; --wash: #f0f0f3; --square: #e3e3e8; }</style>
+<link rel="stylesheet" href="assets/css/beta.css">
 <script src="config.js" defer></script>
 <script src="assets/js/mk.js" defer></script>
 <script src="assets/js/site.js" defer></script>
 <script src="assets/js/beta.js" defer></script>
 <script src="assets/js/header.js" defer></script>
 </head>
-<body>
+<body class="beta">
 <a class="skip" href="#main">Skip to content</a>
 <header class="mkh-host"><div class="mkh"><div class="mkh-bar">
 <a class="mkh-brand" href="./"><svg viewBox="0 0 13 13" aria-hidden="true" focusable="false"><circle cx="1.6" cy="1.6" r="1.6"/><circle cx="6.5" cy="1.6" r="1.6"/><circle cx="11.4" cy="1.6" r="1.6"/><circle cx="1.6" cy="6.5" r="1.6"/><circle cx="6.5" cy="6.5" r="1.6"/><circle cx="11.4" cy="6.5" r="1.6"/><circle cx="1.6" cy="11.4" r="1.6"/><circle cx="6.5" cy="11.4" r="1.6"/><circle cx="11.4" cy="11.4" r="1.6"/></svg><span>MK Beta</span></a>
-<nav class="mkh-nav" aria-label="Main"><a href="#services">Services</a><a class="mkh-md" href="#how">How it works</a><a class="mkh-md" href="#feedback">Feedback</a></nav>
-<button class="mkh-btn" type="button" aria-expanded="false" aria-controls="mkh-menu" data-mkh-toggle><svg class="mkh-ico mkh-bars" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7.5h16M4 12h16M4 16.5h16"/></svg><svg class="mkh-ico mkh-x" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg><span class="mkh-label">Menu</span></button>
-</div>
-<nav class="mkh-panel" id="mkh-menu" aria-label="Menu" hidden><div class="mkh-panel-in">
-<div class="mkh-group"><p class="mkh-gh" id="mkh-g0">MK Beta</p><ul aria-labelledby="mkh-g0"><li><a href="#services">In beta now<small>New MK services to try first</small></a></li><li><a href="#how">How it works</a></li><li><a href="#join">Join MK Beta</a></li><li><a href="#feedback">Give feedback</a></li><li><a href="#questions">Common questions</a></li></ul></div>
-<div class="mkh-group"><p class="mkh-gh" id="mkh-g1">More from MK</p><ul aria-labelledby="mkh-g1"><li><a href="https://mkchess.co.uk/">MK Chess</a></li><li><a href="https://mkfood.co.uk/">MK Food</a></li><li><a href="https://mkride.co.uk/">MK Ride</a></li><li><a href="https://2413003.github.io/mkmath-site/">MK Math</a></li><li><a href="#join" data-contact>Contact</a></li></ul></div>
-</div></nav><div class="mkh-scrim" aria-hidden="true"></div></div></header>
+<nav class="mkh-nav" aria-label="Main"><a href="#services">Services</a><a href="#how">How it works</a><a href="#feedback">Feedback</a><a href="#questions">Questions</a></nav>
+<a class="mkh-join" href="#join">Join</a>
+</div></div></header>
 
 <main id="main">
-<section class="hero squared on-blue"><div class="hero-in">
-<div><h1>Try new MK services first.</h1>
-<p class="hero-lede">MK Beta is where new local services for Milton Keynes start. Join early, try them before everyone else and tell us what to change.</p>
-<div class="btns"><a class="btn light" href="#services">See what’s new</a><a class="btn ghost" href="#join">Join MK Beta</a></div></div>
-<ul class="facts">
-<li><span>What it is</span><strong>New MK services, open early</strong></li>
-<li><span>Where</span><strong>Milton Keynes</strong></li>
-<li><span>Joining</span><strong>Costs nothing</strong></li>
-</ul>
+<section class="b-hero"><div class="wrap">
+<h1>Try new MK services first.</h1>
+<p class="b-lede">MK Beta is where new local services for Milton Keynes start. Join early, try them before everyone else and tell us what to change.</p>
+<div class="b-cta"><a class="btn" href="#join">Join MK Beta</a><a class="b-more" href="#services">See what’s new<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></a></div>
+<!-- The MK mark, large. beta.js lights one dot for each service on this page, in the service's colour. Nothing to edit here. -->
+<div class="dots" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+<p class="b-cap">Every colour is an MK service. <a href="#join">Help choose the next</a>.</p>
 </div></section>
 
-<section class="sec" id="services" aria-labelledby="services-h"><div class="wrap">
-<h2 id="services-h">In beta now</h2>
-<p class="sub">Every new MK service starts here. Pick one and put your name down: it costs nothing and commits you to nothing.</p>
-<!-- MK Beta's list: one link per new service, newest first. After the name comes <em>Starting soon</em> until Galen has opened
-     the service for booking, then <em class="on">Open now</em>. Each line is one plain fact taken from the service's own page.
-     The feedback form further down reads its "Which service?" choices from this list, so there is nothing else to update.
-     A service that has left beta moves to the "More from MK" list below; one that is paused or stopped is removed. -->
-<div class="svcs">
-<a class="svc" href="backgammon/"><strong>MK Backgammon <em>Starting soon</em></strong><span>Friendly backgammon, face to face.</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></a>
+<section class="b-sec b-mist" id="services" aria-labelledby="services-h"><div class="wrap">
+<div class="b-head"><h2 id="services-h">In beta now.</h2>
+<p>Every new MK service starts here. Put your name down for any of them: it costs nothing and commits you to nothing.</p></div>
+<!-- MK Beta's list: one tile per new service, newest first. To add a service, copy a tile to the top and change its link,
+     its two colours (c is the service's accent, c2 its darker shade: the --blue and --blue-deep of its own page), its name
+     and its one line, a plain fact taken from the service's own page. White text must stay readable on both colours.
+     The status is <em>Starting soon</em> until Galen has opened the service for booking, then <em class="on">Open now</em>.
+     The dots at the top of the page and the feedback form's "Which service?" choices are read from these tiles, so there
+     is nothing else to update. A service that has left beta moves to "More from MK" below; a paused or stopped one is removed. -->
+<div class="tiles">
+<a class="svc" href="backgammon/" style="--c:#8e1b3c;--c2:#6a1029"><em>Starting soon</em><strong>MK Backgammon</strong><span>Friendly backgammon, face to face.</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17L17 7M8.5 7H17v8.5"/></svg></a>
 </div>
+<a class="b-next" href="#join"><strong>What should we start next?</strong><span>Tell us when you join.</span></a>
 </div></section>
 
-<section class="sec" id="how" aria-labelledby="how-h"><div class="wrap">
-<h2 id="how-h">How MK Beta works</h2>
-<ol class="steps across">
-<li><strong>Put your name down</strong><span>Choose a service above, or join MK Beta to hear about each new one.</span></li>
-<li><strong>Try it early</strong><span>We email you when it’s ready. Beta services are new, so details can change.</span></li>
-<li><strong>Tell us what to change</strong><span>What you tell us decides what we fix, what we keep and what we start next.</span></li>
+<section class="b-sec" id="how" aria-labelledby="how-h"><div class="wrap">
+<div class="b-head"><h2 id="how-h">How it works.</h2></div>
+<ol class="b-steps">
+<li><strong>Put your name down.</strong><span>Choose a service, or join MK Beta to hear about each new one.</span></li>
+<li><strong>Try it early.</strong><span>We email you when it’s ready. Beta services are new, so details can change.</span></li>
+<li><strong>Tell us what to change.</strong><span>What you tell us decides what we fix, what we keep and what we start next.</span></li>
 </ol>
 </div></section>
 
-<section class="end squared on-blue" aria-label="Join MK Beta"><div class="end-in">
-<div class="pitch"><h2>Be first to try what’s next.</h2><p>Join MK Beta and we’ll email you when a new service is ready to try. It costs nothing and commits you to nothing.</p></div>
-<form class="join" id="join" novalidate aria-labelledby="join-h" data-kind="join">
-<header><h3 id="join-h">Join MK Beta</h3><p id="join-p">Tell us what you’d like to see in Milton Keynes and we’ll email you when there’s something new to try.</p></header>
+<section class="b-sec b-black" id="join" aria-labelledby="join-h"><div class="wrap">
+<div class="b-head"><h2 id="join-h">Be first to try what’s next.</h2>
+<p>Join MK Beta and we’ll email you when a new service is ready to try. It costs nothing and commits you to nothing.</p></div>
+<form class="join" novalidate aria-labelledby="join-h" data-kind="join">
 <label class="field"><span>Your first name</span><input type="text" name="name" autocomplete="given-name" data-label="Name" data-required="Add your first name."></label>
 <label class="field" hidden><span>Email address</span><input type="email" name="email" autocomplete="email" data-label="Email"></label>
 <fieldset data-label="Would like to try"><legend class="legend">What would you like to try? <small>Pick any</small></legend><div class="chips"><label class="chip"><input type="checkbox" name="try" value="Games and social nights"><span>Games and social nights</span></label><label class="chip"><input type="checkbox" name="try" value="Learning"><span>Learning</span></label><label class="chip"><input type="checkbox" name="try" value="Food"><span>Food</span></label><label class="chip"><input type="checkbox" name="try" value="Fitness and outdoors"><span>Fitness and outdoors</span></label><label class="chip"><input type="checkbox" name="try" value="Everyday help"><span>Everyday help</span></label><label class="chip"><input type="checkbox" name="try" value="Anything new"><span>Anything new</span></label></div></fieldset>
@@ -82,10 +79,10 @@
 </form>
 </div></section>
 
-<section class="sec" id="feedback" aria-labelledby="feedback-h"><div class="wrap split">
-<div><h2 id="feedback-h">Tell us what you think.</h2>
-<p class="sub">Tried a beta service, or have a view on one before it starts? It takes a minute, and it’s how each service gets better.</p></div>
-<form class="join plain" novalidate aria-labelledby="feedback-h" data-kind="feedback" data-ask="Here’s my feedback." data-subject="MK Beta feedback" data-send="Send feedback" data-done="Thank you" data-email="optional" data-empty="Pick an answer or write a few words first.">
+<section class="b-sec b-mist" id="feedback" aria-labelledby="feedback-h"><div class="wrap">
+<div class="b-head"><h2 id="feedback-h">Tell us what you think.</h2>
+<p>Tried a beta service, or have a view on one before it starts? It takes a minute, and it’s how each service gets better.</p></div>
+<form class="join" novalidate aria-labelledby="feedback-h" data-kind="feedback" data-ask="Here’s my feedback." data-subject="MK Beta feedback" data-send="Send feedback" data-done="Thank you" data-email="optional" data-empty="Pick an answer or write a few words first.">
 <fieldset data-label="About"><legend class="legend">Which service? <small>Pick one</small></legend><div class="chips" id="about"></div></fieldset>
 <fieldset data-label="Verdict"><legend class="legend">What do you think of it? <small>Pick one</small></legend><div class="chips"><label class="chip"><input type="radio" name="verdict" value="Love it"><span>Love it</span></label><label class="chip"><input type="radio" name="verdict" value="It’s OK"><span>It’s OK</span></label><label class="chip"><input type="radio" name="verdict" value="Not for me"><span>Not for me</span></label></div></fieldset>
 <label class="field"><span>What would make it better?</span><textarea name="change" rows="4" data-label="Would change"></textarea></label>
@@ -96,27 +93,29 @@
 </form>
 </div></section>
 
-<section class="sec" id="more" aria-labelledby="more-h"><div class="wrap">
-<h2 id="more-h">More from MK</h2>
-<p class="sub">Other MK services in Milton Keynes.</p>
-<!-- MK services that are not in beta. A service that leaves beta is added here. -->
-<div class="svcs">
-<a class="svc" href="https://mkchess.co.uk/"><strong>MK Chess</strong><span>Play and learn chess in Milton Keynes.</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></a>
-<a class="svc" href="https://mkfood.co.uk/"><strong>MK Food</strong><span>High-protein frozen meals, by the case.</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></a>
-<a class="svc" href="https://mkride.co.uk/"><strong>MK Ride</strong><span>Free school-run ride-share.</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></a>
-<a class="svc" href="https://2413003.github.io/mkmath-site/"><strong>MK Math <em>Starting soon</em></strong><span>Maths past papers, done together.</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></a>
+<section class="b-sec" id="more" aria-labelledby="more-h"><div class="wrap">
+<div class="b-head"><h2 id="more-h">More from MK.</h2></div>
+<!-- MK services that are not in beta, each with its own colour (c), which also lights a dot at the top of the page.
+     A service that leaves beta is added here. -->
+<div class="apps">
+<a class="app" href="https://mkchess.co.uk/" style="--c:#1ed760"><i aria-hidden="true"></i><strong>MK Chess</strong><span>Play and learn chess in Milton Keynes.</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></a>
+<a class="app" href="https://mkfood.co.uk/" style="--c:#ff5a36"><i aria-hidden="true"></i><strong>MK Food</strong><span>High-protein frozen meals, by the case.</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></a>
+<a class="app" href="https://mkride.co.uk/" style="--c:#fbbc2c"><i aria-hidden="true"></i><strong>MK Ride</strong><span>Free school-run ride-share.</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></a>
+<a class="app" href="https://2413003.github.io/mkmath-site/" style="--c:#2348f0"><i aria-hidden="true"></i><strong>MK Math <em>Starting soon</em></strong><span>Maths past papers, done together.</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></a>
 </div>
 </div></section>
 
-<section class="sec" id="questions" aria-labelledby="faq-h"><div class="wrap ask"><h2 id="faq-h">Common questions</h2>
-<div class="faq">
+<section class="b-sec b-after" id="questions" aria-labelledby="faq-h"><div class="wrap">
+<div class="b-head"><h2 id="faq-h">Common questions.</h2></div>
+<div class="faq b-faq">
 <details><summary>What is MK Beta?</summary><p>It’s where new MK services start. Before a service opens to everyone, you can try it here and tell us what to change.</p></details>
 <details><summary>What does it cost to join?</summary><p>Nothing, and joining commits you to nothing. If a service has a price, it’s on that service’s page before you book.</p></details>
 <details><summary>What does “Starting soon” mean?</summary><p>We’re taking names and choosing the first dates. Put your name down on that service’s page and we’ll email you when they’re set.</p></details>
 <details><summary>What happens to a service after beta?</summary><p>One that people use and like leaves beta and opens to everyone as a full MK service. One that doesn’t is changed or stopped.</p></details>
 <details><summary>Who can join?</summary><p>Adults in and around Milton Keynes. Where a service is for children, a parent or carer joins for them.</p></details>
 <details><summary>How do I leave?</summary><p><a href="#join" data-contact>Email us</a> and we’ll take you off the list.</p></details>
-</div></div></section>
+</div>
+</div></section>
 </main>
 
 <footer class="foot"><div class="wrap">

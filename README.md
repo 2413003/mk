@@ -12,7 +12,8 @@ us what to change. Every new service is built in this repo, listed on the MK Bet
 ## What is here
 
 - `index.html`: the MK Beta page, the front page of the site (also called the hub page). It lists the services in beta,
-  takes people who want to join MK Beta, and takes feedback.
+  takes people who want to join MK Beta, and takes feedback. It is laid out like a product landing page (Galen,
+  16 Dec 2026: "like an Apple or Google landing page", in Sora); its own styles are in `assets/css/beta.css`.
 - `config.js`: MK Beta's own settings: where joins and feedback are sent.
 - `<short-name>/`: one folder per service site (`index.html` for the words, `config.js` for dates, prices and sign-ups).
 - `assets/`: the shared design, font and scripts every page uses.
@@ -22,26 +23,28 @@ us what to change. Every new service is built in this repo, listed on the MK Bet
 
 1. Copy `_template/` to `<short-name>/`.
 2. Replace every `REPLACE` in its two files and set its accent colour. No `REPLACE` may remain.
-3. Add it to the top of the "In beta now" list in `index.html`, marked `Starting soon`, and to `sitemap.xml`.
+3. Add its tile to the top of the "In beta now" list in `index.html`, marked `Starting soon`: copy the first tile and
+   change its link, its two colours (the `--blue` and `--blue-deep` of the service's own page), its name and its one
+   line. Add the service to `sitemap.xml`.
 
 A new site only takes sign-ups: it says the first sessions are being planned and shows no price, date or venue.
 
 Its page already has the MK Beta tag above the headline, a link back to MK Beta and Feedback links. Keep them. The
-Feedback links find the service by its folder name, and the feedback form reads its "Which service?" choices from the
-"In beta now" list, so neither needs editing.
+Feedback links find the service by its folder name. On the MK Beta page, the nine dots under the headline and the
+feedback form's "Which service?" choices are read from the tiles, so nothing else there needs editing.
 
 ## A service's status on the MK Beta page
 
 - `<em>Starting soon</em>`: it takes names; no date, place or price is agreed.
 - `<em class="on">Open now</em>`: sessions are set in its `config.js` and people can come.
-- Left beta: it has a repeatable sales path with measured results. Move its line to the "More from MK" list and take
-  the MK Beta tag and the "What does beta mean?" question off its page.
-- Paused or stopped: say so on its page and remove its line from the list.
+- Left beta: it has a repeatable sales path with measured results. Remove its tile, add a row for it to the "More from
+  MK" list (a row has one colour), and take the MK Beta tag and the "What does beta mean?" question off its page.
+- Paused or stopped: say so on its page and remove its tile.
 
 ## Open a service for booking
 
 Edit that service's `config.js`. Add a session and the site switches to a live list of dates. Add a price and it shows.
-Then change its status on the MK Beta page to `Open now`.
+Then change the status on its tile to `Open now`.
 
 ## Joins and feedback
 
