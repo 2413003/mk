@@ -1,0 +1,5 @@
+Font used on these sites, under the SIL Open Font License 1.1 (https://openfontlicense.org).
+The file here is a subset that keeps only the characters the sites need.
+
+Sora (sora.woff2)
+  Copyright 2019 The Sora Project Authors (https://github.com/sora-xor/sora-font)
