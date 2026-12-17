@@ -111,25 +111,33 @@
       err.hidden = !need;
       if (need) { err.textContent = need[0]; need[1].focus(); return; }
       var text = message(), who = first ? first.value.trim() : '';
-      var mail = 'mailto:' + M.address() + '?subject=' + encodeURIComponent((form.dataset.subject || M.name) + (who ? ': ' + who : '')) + '&body=' + encodeURIComponent(text);
+      // The email link is put together only where it is used: half an emoji in an answer cannot go into a link, and that must not stop a post.
+      var mailto = function () { return 'mailto:' + M.address() + '?subject=' + encodeURIComponent((form.dataset.subject || M.name) + (who ? ': ' + who : '')) + '&body=' + encodeURIComponent(text); };
       if (direct) {
         send.disabled = true; send.textContent = 'Sending…'; out.hidden = true;
         post(kind, email, text).then(function () { form.reset(); send.textContent = form.dataset.done || 'You’re on the list'; question(); },
-          function () { send.disabled = false; send.textContent = sendWords; fallback(text, 'That didn’t send. Send it from your email app instead, or copy your message and email it to ', mail); });
+          function () {
+            var mail = ''; try { mail = mailto(); } catch (x) { /* no link then: the copy button still carries the message */ }
+            send.disabled = false; send.textContent = sendWords;
+            fallback(text, mail ? 'That didn’t send. Send it from your email app instead, or copy your message and email it to ' : 'That didn’t send. Copy your message and email it to ', mail, true);
+          });
         return;
       }
       fallback(text, 'Email app not opening? Copy your message and send it to ');
-      location.href = mail;
+      location.href = mailto();
     });
-    // What to do when the message may not have gone. With mail (a post failed) it is read out, and a link opens the email app.
-    function fallback(text, lead, mail) {
+    // After a failed post the block holds the answers as they were sent. Change an answer and it goes, until the next try.
+    if (direct) ['input', 'change'].forEach(function (on) { form.addEventListener(on, function () { out.hidden = true; }); });
+    // What to do when the message may not have gone. After a failed post it is read out, and mail is a link that opens the email app.
+    function fallback(text, lead, mail, failed) {
       var copy = out.querySelector('button'), say = out.querySelector('p'), open = out.querySelector('a');
+      if (failed) say.setAttribute('role', 'alert');
       if (mail && !open) {
         var row = el('div', 'btns');
         open = el('a', 'btn quiet small', 'Open my email app');
-        say.setAttribute('role', 'alert'); out.appendChild(row); row.appendChild(open); row.appendChild(copy);
+        out.appendChild(row); row.appendChild(open); row.appendChild(copy);
       }
-      if (open) open.href = mail;
+      if (open) { open.hidden = !mail; if (mail) open.href = mail; }
       out.hidden = false; say.textContent = lead + M.address();
       copy.textContent = 'Copy message';
       copy.onclick = function () {
