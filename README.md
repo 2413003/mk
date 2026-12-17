@@ -52,6 +52,11 @@ The two forms on the MK Beta page, like every sign-up form, write an email to th
 send. Set `signupUrl` in a `config.js` and that page's forms post there instead, as JSON: `service`, `kind` (`signup`,
 `join`, `feedback` or `question`), `email` and `message`.
 
+If a post fails, or has had no answer after 20 seconds, the form says so and offers two ways to send the same message to
+the MK contact address: a link that opens the person's email app with everything filled in, and a copy button. The send
+button comes back too, so they can try again. So when a form address is down, or a Supabase project has been paused,
+the person still has a way to send their sign-up.
+
 ## The question after a sign-up
 
 Once a sign-up or a join has posted, the form asks one thing: "What nearly stopped you?" One tap posts the answer to the

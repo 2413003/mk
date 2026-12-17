@@ -54,10 +54,15 @@
   // One tap posts the answer to signupUrl as kind "question", with no name and no email. It needs somewhere to post, so
   // it never shows while signupUrl is blank, and it does not follow the feedback form. A form can set its own answers
   // with data-question="First|Second|Third", or ask nothing with data-question="off".
-  var QUESTION = 'What nearly stopped you?', shown = 0;
+  //
+  // When a post fails. The form says so, which a screen reader reads out, and offers the visitor's email app with the
+  // same message ready to send, as well as the copy button. A post that has had no answer after WAIT counts as failed,
+  // so nobody is left looking at "Sending…".
+  var QUESTION = 'What nearly stopped you?', shown = 0, WAIT = 20000;
   function post(kind, email, text) {
-    return fetch(M.signupUrl, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ service: M.name, kind: kind, email: email, message: text }) })
-      .then(function (r) { if (!r.ok) throw new Error(r.status); });
+    var stop = window.AbortController ? new AbortController() : null, timer = stop ? setTimeout(function () { stop.abort(); }, WAIT) : 0;
+    return fetch(M.signupUrl, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ service: M.name, kind: kind, email: email, message: text }), signal: stop ? stop.signal : undefined })
+      .then(function (r) { clearTimeout(timer); if (!r.ok) throw new Error(r.status); }, function (x) { clearTimeout(timer); throw x; });
   }
   function answers(form, kind) {
     var own = form.dataset.question;
@@ -106,18 +111,26 @@
       err.hidden = !need;
       if (need) { err.textContent = need[0]; need[1].focus(); return; }
       var text = message(), who = first ? first.value.trim() : '';
+      var mail = 'mailto:' + M.address() + '?subject=' + encodeURIComponent((form.dataset.subject || M.name) + (who ? ': ' + who : '')) + '&body=' + encodeURIComponent(text);
       if (direct) {
-        send.disabled = true; send.textContent = 'Sending…';
+        send.disabled = true; send.textContent = 'Sending…'; out.hidden = true;
         post(kind, email, text).then(function () { form.reset(); send.textContent = form.dataset.done || 'You’re on the list'; question(); },
-          function () { send.disabled = false; send.textContent = sendWords; fallback(text, 'That didn’t send. Copy your message and email it to '); });
+          function () { send.disabled = false; send.textContent = sendWords; fallback(text, 'That didn’t send. Send it from your email app instead, or copy your message and email it to ', mail); });
         return;
       }
       fallback(text, 'Email app not opening? Copy your message and send it to ');
-      location.href = 'mailto:' + M.address() + '?subject=' + encodeURIComponent((form.dataset.subject || M.name) + (who ? ': ' + who : '')) + '&body=' + encodeURIComponent(text);
+      location.href = mail;
     });
-    function fallback(text, lead) {
-      var copy = out.querySelector('button');
-      out.hidden = false; out.querySelector('p').textContent = lead + M.address();
+    // What to do when the message may not have gone. With mail (a post failed) it is read out, and a link opens the email app.
+    function fallback(text, lead, mail) {
+      var copy = out.querySelector('button'), say = out.querySelector('p'), open = out.querySelector('a');
+      if (mail && !open) {
+        var row = el('div', 'btns');
+        open = el('a', 'btn quiet small', 'Open my email app');
+        say.setAttribute('role', 'alert'); out.appendChild(row); row.appendChild(open); row.appendChild(copy);
+      }
+      if (open) open.href = mail;
+      out.hidden = false; say.textContent = lead + M.address();
       copy.textContent = 'Copy message';
       copy.onclick = function () {
         var done = function () { copy.textContent = 'Copied'; };
