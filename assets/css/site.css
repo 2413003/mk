@@ -81,6 +81,16 @@
 .picked { padding: 14px 16px; border-radius: 14px; background: var(--wash); font-weight: 600; }
 .after { padding: 16px; border-radius: 14px; background: var(--panel); }
 .after p { margin-bottom: 12px; overflow-wrap: anywhere; }
+/* One question after a sign-up: site.js adds it under the button once the sign-up has posted. */
+.quick { margin-top: 20px; padding: 16px; border-radius: 14px; background: var(--panel); }
+.quick p { font-weight: 600; text-wrap: pretty; }
+.quick .chips { margin: 12px 0; }
+.quick button { -webkit-appearance: none; appearance: none; min-height: 44px; max-width: 100%; padding: 8px 18px; border: 1px solid var(--line); border-radius: 999px; background: #fff; color: var(--ink); font: 600 16px/1.2 var(--font); cursor: pointer; transition: background-color .15s, color .15s, border-color .15s; }
+.quick button:hover:enabled { border-color: #c7c7cc; }
+.quick button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
+.quick button:disabled { cursor: default; }
+.quick button:disabled:not([aria-pressed="true"]) { opacity: .45; }
+.quick p:last-child { font-weight: 400; font-size: 16px; line-height: 1.45; color: var(--mute); }
 .join :focus-visible { outline-color: var(--blue); }
 @media (min-width: 900px) {
   .end { margin: 104px 24px 0; border-radius: 32px; }

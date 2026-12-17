@@ -50,7 +50,18 @@ Then change the status on its tile to `Open now`.
 
 The two forms on the MK Beta page, like every sign-up form, write an email to the MK contact address for the person to
 send. Set `signupUrl` in a `config.js` and that page's forms post there instead, as JSON: `service`, `kind` (`signup`,
-`join` or `feedback`), `email` and `message`.
+`join`, `feedback` or `question`), `email` and `message`.
+
+## The question after a sign-up
+
+Once a sign-up or a join has posted, the form asks one thing: "What nearly stopped you?" One tap posts the answer to the
+same `signupUrl` as `kind` `question`: `message` holds the question and the answer, and `email` is empty, so it carries
+no name and no email address. Nothing can be posted while `signupUrl` is blank, so the question does not show until it
+is set. It does not follow the feedback form.
+
+The answers offered are in `assets/js/site.js`: one set for a service with no dates yet, one for a service with sessions
+in its `config.js`, and one for joining MK Beta. A form can set its own with `data-question="First|Second|Third"`, or
+ask nothing with `data-question="off"`. Count the answers by `service` to see what holds people back.
 
 ## Keep
 
