@@ -1,0 +1,272 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+
+import { sha256Hex, hmacSha256, toHex, makeRng, commit, buildChain, crashPointE2 } from '../web/shared/fair.js';
+import {
+  GAMES, E4, configFor, settleInstant, maxStakeFor, payoutOf, PLINKO_ROWS, RISKS, plinkoTable, kenoTable,
+  minesMultE4, blackjackTotal, hiloChoices, crashMultiplierE2, crashDurationMs, GameError,
+} from '../web/shared/games.js';
+import { planLimitChange, confirmLimitChange, pacingWaitMs, accountBlock, ageOn, PROFILES, DAY, HOUR } from '../web/shared/rules.js';
+import { fmt, parseAmount, fmtMult } from '../web/shared/money.js';
+import { prng, createBoard, advanceBoard, quoteLeg, settleLeg, combinedPriceE3 } from '../web/shared/sportsmodel.js';
+
+const cfg = configFor('any');
+const GB = PROFILES.GB;
+
+test('sha256 and hmac agree with node:crypto', () => {
+  for (const s of ['', 'abc', 'a'.repeat(55), 'a'.repeat(56), 'a'.repeat(64), 'a'.repeat(1000), 'héllo ✓']) {
+    assert.equal(sha256Hex(s), crypto.createHash('sha256').update(s).digest('hex'));
+  }
+  for (const [k, m] of [['key', 'msg'], ['k'.repeat(100), 'm'.repeat(300)], ['', '']]) {
+    assert.equal(toHex(hmacSha256(k, m)), crypto.createHmac('sha256', k).update(m).digest('hex'));
+  }
+});
+
+test('number stream is deterministic, uniform and in range', () => {
+  const a = makeRng('server', 'client', 7), b = makeRng('server', 'client', 7), c = makeRng('server', 'client', 8);
+  for (let i = 0; i < 40; i++) assert.equal(a(i), b(i));
+  assert.notEqual(a(0), c(0));
+  let sum = 0;
+  const n = 20000;
+  for (let i = 0; i < n; i++) { const v = makeRng('s', 'c', i)(0); assert.ok(v >= 0 && v < 1); sum += v; }
+  assert.ok(Math.abs(sum / n - 0.5) < 0.01);
+});
+
+test('crash chain: each seed hashes to the one before it', () => {
+  const chain = buildChain('root-secret', 50);
+  for (let k = 1; k < 50; k++) assert.equal(commit(chain[50 - 1 - k]), chain[50 - k]);
+  const point = crashPointE2(chain[10], 'salt', 100, 100000);
+  assert.ok(point >= 100 && point <= 100000);
+  assert.equal(crashMultiplierE2(0), 100);
+  assert.ok(Math.abs(crashMultiplierE2(crashDurationMs(250)) - 250) <= 1);
+});
+
+test('crash returns the stated share whatever multiplier the player leaves at', () => {
+  const n = 60000;
+  for (const target of [150, 200, 1000]) {
+    let returned = 0;
+    for (let i = 0; i < n; i++) if (crashPointE2(`seed-${i}`, 'salt', 100, 100000) >= target) returned += target / 100;
+    assert.ok(Math.abs(returned / n - 0.99) < 0.03, `crash target ${target}: ${returned / n}`);
+  }
+});
+
+test('dice: exact return for every line, both directions', () => {
+  for (let t = 200; t <= 9800; t += 37) for (const direction of ['over', 'under']) {
+    const p = GAMES.dice.normalize({ target: t / 100, direction });
+    const rtp = GAMES.dice.rtp(p, cfg);
+    assert.ok(rtp <= 0.99 + 1e-12 && rtp > 0.9895, `dice ${t} ${direction} ${rtp}`);
+  }
+  assert.throws(() => GAMES.dice.normalize({ target: 99 }), GameError);
+});
+
+test('limbo: return is the house share for any target', () => {
+  for (const target of [1.01, 1.5, 2, 10, 250, 99999]) {
+    const p = GAMES.limbo.normalize({ target });
+    assert.ok(Math.abs(GAMES.limbo.rtp(p, cfg) - 0.99) < 1e-9);
+  }
+});
+
+test('plinko, keno and wheel tables never return more than the target, and stay close to it', () => {
+  for (const risk of RISKS) for (const rows of PLINKO_ROWS) {
+    const rtp = GAMES.plinko.rtp({ rows, risk }, cfg);
+    assert.ok(rtp <= 0.99 + 1e-9 && rtp > 0.975, `plinko ${rows} ${risk} ${rtp}`);
+    const table = plinkoTable(rows, risk, cfg.edgeBp);
+    assert.deepEqual(table, [...table].reverse(), 'plinko table is symmetric');
+  }
+  for (let n = 1; n <= 10; n++) {
+    const picks = Array.from({ length: n }, (_, i) => i + 1);
+    const rtp = GAMES.keno.rtp({ picks }, cfg);
+    assert.ok(rtp <= 0.99 + 1e-9 && rtp > 0.975, `keno ${n} ${rtp}`);
+    assert.ok(Math.max(...kenoTable(n, cfg.edgeBp)) <= 1000 * E4);
+  }
+  for (const risk of RISKS) {
+    const rtp = GAMES.wheel.rtp({ risk }, cfg);
+    assert.ok(rtp <= 0.99 + 1e-9 && rtp > 0.975, `wheel ${risk} ${rtp}`);
+  }
+});
+
+test('simulated play matches the stated return', () => {
+  const sim = (id, params, n) => {
+    let staked = 0, returned = 0;
+    for (let i = 0; i < n; i++) {
+      const out = settleInstant(id, makeRng('sim-seed', id, i), params, id === 'roulette' ? 300 : 100, cfg);
+      staked += out.stake; returned += out.payout;
+    }
+    return returned / staked;
+  };
+  assert.ok(Math.abs(sim('dice', { target: 50.5, direction: 'over' }, 40000) - 0.99) < 0.025);
+  assert.ok(Math.abs(sim('plinko', { rows: 8, risk: 'low' }, 40000) - GAMES.plinko.rtp({ rows: 8, risk: 'low' }, cfg)) < 0.02);
+  assert.ok(Math.abs(sim('wheel', { risk: 'low' }, 40000) - 0.99) < 0.02);
+  const bets = [{ type: 'red', amount: 100 }, { type: 'dozen', value: 2, amount: 100 }, { type: 'straight', value: 17, amount: 100 }];
+  assert.ok(Math.abs(sim('roulette', { bets }, 60000) - 36 / 37) < 0.03);
+  assert.ok(Math.abs(sim('keno', { picks: [3, 9, 14, 22] }, 60000) - GAMES.keno.rtp({ picks: [1, 2, 3, 4] }, cfg)) < 0.05);
+});
+
+test('roulette pays each bet type correctly', () => {
+  const at = (n) => () => (n + 0.5) / 37;
+  const play = (n, bets) => settleInstant('roulette', at(n), { bets }, bets.reduce((s, b) => s + b.amount, 0), cfg);
+  assert.equal(play(17, [{ type: 'straight', value: 17, amount: 100 }]).payout, 3600);
+  assert.equal(play(17, [{ type: 'black', amount: 100 }]).payout, 200);
+  assert.equal(play(17, [{ type: 'red', amount: 100 }]).payout, 0);
+  assert.equal(play(17, [{ type: 'dozen', value: 2, amount: 100 }, { type: 'column', value: 2, amount: 100 }]).payout, 600);
+  assert.equal(play(0, [{ type: 'even', amount: 100 }, { type: 'low', amount: 100 }]).payout, 0);
+  assert.throws(() => settleInstant('roulette', at(1), { bets: [{ type: 'red', amount: 100 }] }, 50, cfg), GameError);
+});
+
+test('stake cap keeps any single return under the maximum', () => {
+  const p = GAMES.plinko.normalize({ rows: 16, risk: 'high' });
+  const max = maxStakeFor('plinko', p, cfg);
+  assert.ok(payoutOf(max, GAMES.plinko.maxMultE4(p, cfg)) <= cfg.maxPayout);
+  assert.throws(() => settleInstant('plinko', makeRng('a', 'b', 1), p, max + 100, cfg), GameError);
+  assert.throws(() => settleInstant('dice', makeRng('a', 'b', 1), { target: 50 }, 5, cfg), GameError);
+});
+
+test('mines: multipliers are fair less the edge, and a round plays through', () => {
+  assert.equal(minesMultE4(3, 1, 100), 11250);
+  for (const mines of [1, 5, 24]) {
+    // chance of surviving k picks times the multiplier is the house share
+    let chance = 1;
+    for (let k = 1; k <= Math.min(5, 25 - mines); k++) {
+      chance *= (25 - mines - (k - 1)) / (25 - (k - 1));
+      assert.ok(Math.abs((chance * minesMultE4(mines, k, 100)) / E4 - 0.99) < 0.0002);
+    }
+  }
+  const game = GAMES.mines;
+  const at = makeRng('mines-seed', 'c', 1);
+  let s = game.start(at, game.normalize({ mines: 5 }), cfg);
+  assert.equal(s.secret.mines.length, 5);
+  assert.ok(!('secret' in game.view(s, cfg)));
+  const safe = [...Array(25).keys()].filter((i) => !s.secret.mines.includes(i));
+  s = game.act(s, { type: 'pick', tile: safe[0] }, at, cfg);
+  s = game.act(s, { type: 'pick', tile: safe[1] }, at, cfg);
+  assert.equal(s.multE4, minesMultE4(5, 2, 100));
+  assert.throws(() => game.act(s, { type: 'pick', tile: safe[1] }, at, cfg), GameError);
+  s = game.act(s, { type: 'cashout' }, at, cfg);
+  assert.equal(s.outcome, 'cashed');
+  assert.deepEqual(game.view(s, cfg).minesAt, s.secret.mines);
+  let b = game.start(at, { mines: 5 }, cfg);
+  b = game.act(b, { type: 'pick', tile: b.secret.mines[0] }, at, cfg);
+  assert.equal(b.outcome, 'bust');
+  assert.equal(b.multE4, 0);
+});
+
+test('hi-lo: fair odds less the edge on every card', () => {
+  for (let rank = 1; rank <= 13; rank++) {
+    const c = hiloChoices(rank);
+    assert.equal(c.hi.ranks + c.lo.ranks, rank === 1 || rank === 13 ? 13 : 14);
+    for (const side of ['hi', 'lo']) {
+      const mult = GAMES.hilo.stepE4(E4, c[side].ranks, 100) / E4;
+      assert.ok(Math.abs((mult * c[side].ranks) / 13 - 0.99) < 0.0002);
+    }
+  }
+  const at = makeRng('hilo', 'c', 3);
+  let s = GAMES.hilo.start(at, {}, cfg);
+  assert.throws(() => GAMES.hilo.act(s, { type: 'cashout' }, at, cfg), GameError);
+  s = GAMES.hilo.act(s, { type: s.cards[0].rank >= 7 ? 'lo' : 'hi' }, at, cfg);
+  assert.equal(s.cards.length, 2);
+});
+
+test('blackjack: totals, naturals and the best-play return', () => {
+  assert.deepEqual(blackjackTotal([{ rank: 1 }, { rank: 13 }]), { total: 21, soft: true });
+  assert.deepEqual(blackjackTotal([{ rank: 1 }, { rank: 9 }, { rank: 5 }]), { total: 15, soft: false });
+  // Play many hands with a simple fixed strategy and check money is conserved and the return is plausible.
+  let staked = 0, returned = 0;
+  const game = GAMES.blackjack;
+  for (let i = 0; i < 30000; i++) {
+    const at = makeRng('bj', 'c', i);
+    let s = game.start(at, {}, cfg);
+    while (!s.done) {
+      const { total, soft } = blackjackTotal(s.player);
+      const up = Math.min(s.dealer[0].rank, 10);
+      let move = 'stand';
+      if (s.player.length === 2 && !soft && (total === 11 || (total === 10 && up !== 1 && up !== 10))) move = 'double';
+      else if (soft ? total <= 17 : total <= 11 || (total <= 16 && (up >= 7 || up === 1))) move = 'hit';
+      s = game.act(s, { type: move }, at, cfg);
+    }
+    staked += 100 * s.stakeUnits;
+    returned += payoutOf(100, s.multE4);
+    assert.ok(['win', 'lose', 'push', 'bust', 'blackjack', 'dealer-blackjack'].includes(s.outcome));
+  }
+  const rtp = returned / staked;
+  assert.ok(rtp > 0.95 && rtp < 1.01, `blackjack sim ${rtp}`);
+});
+
+test('limits: lowering is immediate, raising waits a day and needs confirming', () => {
+  const now = 1_000_000;
+  assert.deepEqual(planLimitChange(null, 5000, now, GB), { amount: 5000, pendingAmount: null, pendingAt: null, applies: 'now' });
+  const cur = { amount: 5000, pendingAmount: null, pendingAt: null };
+  assert.equal(planLimitChange(cur, 2000, now, GB).amount, 2000);
+  const up = planLimitChange(cur, 9000, now, GB);
+  assert.equal(up.amount, 5000);
+  assert.equal(up.pendingAmount, 9000);
+  assert.equal(up.pendingAt, now + 24 * HOUR);
+  assert.throws(() => confirmLimitChange(up, now + HOUR));
+  assert.equal(confirmLimitChange(up, now + 25 * HOUR).amount, 9000);
+  const off = planLimitChange(cur, null, now, GB);
+  assert.equal(off.pendingAmount, -1);
+  assert.equal(confirmLimitChange(off, now + 25 * HOUR).amount, null);
+  assert.throws(() => planLimitChange(cur, -5, now, GB));
+});
+
+test('pacing, age and account blocks', () => {
+  assert.equal(pacingWaitMs(10_000, 12_000, GB), 3000);
+  assert.equal(pacingWaitMs(10_000, 16_000, GB), 0);
+  const now = Date.UTC(2026, 11, 19);
+  assert.equal(ageOn('2008-12-19', now), 18);
+  assert.equal(ageOn('2008-12-20', now), 17);
+  assert.ok(Number.isNaN(ageOn('nonsense', now)));
+  assert.equal(accountBlock({ status: 'active' }, now, GB), null);
+  assert.equal(accountBlock({ status: 'active', timeoutUntil: now + DAY }, now, GB).code, 'TIME_OUT');
+  assert.equal(accountBlock({ status: 'active', excludedUntil: now + DAY }, now, GB).code, 'SELF_EXCLUDED');
+  assert.equal(accountBlock({ status: 'active', excludedUntil: now - DAY }, now, GB).code, 'EXCLUSION_ENDED');
+  assert.equal(accountBlock({ status: 'active', excludedUntil: now - DAY, returnRequestedAt: now - HOUR }, now, GB).code, 'RETURN_PENDING');
+  assert.equal(accountBlock({ status: 'active', excludedUntil: now - 3 * DAY, returnRequestedAt: now - 2 * DAY }, now, GB), null);
+});
+
+test('money formatting and parsing', () => {
+  assert.equal(fmt(123456), '1,234.56');
+  assert.equal(fmt(-5), '−0.05');
+  assert.equal(fmt(250, { sign: true }), '+2.50');
+  assert.equal(parseAmount('1,250.5'), 125050);
+  assert.equal(parseAmount('0.1'), 10);
+  assert.ok(Number.isNaN(parseAmount('1.234')));
+  assert.ok(Number.isNaN(parseAmount('abc')));
+  assert.equal(fmtMult(25000), '2.50×');
+});
+
+test('sports feed: prices carry a margin, events finish, legs settle', () => {
+  const rand = prng(42);
+  let now = 1_700_000_000_000;
+  const board = createBoard(rand, now);
+  assert.ok(board.events.length >= 12);
+  for (const ev of board.events) {
+    for (const m of ev.markets) {
+      const open = m.selections.filter((s) => s.open);
+      if (open.length === m.selections.length) {
+        const book = open.reduce((s, x) => s + 1000 / x.priceE3, 0);
+        assert.ok(book > 1.0 && book < 1.12, `${ev.sport} ${m.key} book ${book}`);
+      }
+    }
+  }
+  const seen = new Map();
+  let settled = 0;
+  for (let i = 0; i < 400; i++) {
+    for (const ev of board.events) if (ev.status !== 'finished') seen.set(ev.id, JSON.parse(JSON.stringify(ev.markets)));
+    now += 3000;
+    const { finished } = advanceBoard(board, rand, now);
+    for (const ev of finished) {
+      for (const m of seen.get(ev.id) || []) {
+        const results = m.selections.map((s) => settleLeg(ev, { market: m.key, selection: s.key, line: m.line }));
+        assert.equal(results.filter((r) => r === 'won').length, 1, `${ev.sport} ${m.key} has exactly one winner`);
+        settled++;
+      }
+    }
+  }
+  assert.ok(settled > 30);
+  const live = board.events.find((e) => e.status !== 'finished' && e.suspended === 0 && e.markets[0].selections[0].open);
+  const q = quoteLeg(board, { eventId: live.id, market: live.markets[0].key, selection: live.markets[0].selections[0].key });
+  assert.ok(q.priceE3 >= 1010);
+  assert.equal(quoteLeg(board, { eventId: 'nope', market: 'x', selection: 'y' }), null);
+  assert.equal(combinedPriceE3([{ priceE3: 2000 }, { priceE3: 1500 }, { priceE3: 3000, status: 'void' }]), 3000);
+});

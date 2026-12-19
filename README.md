@@ -1,0 +1,167 @@
+# Counterfoil
+
+An original online casino and sportsbook platform: frontend, backend, operator desk.
+"Counterfoil" is a working title. The brand, look, game tables, copy and fixtures are all its own.
+
+**This build deals only in demo credits.** Credits have no cash value, no payment details are taken anywhere,
+and nothing here is licensed. Real-money operation needs a licence and the licensed providers listed under
+[Before real money](#before-real-money). Nothing in this file is legal advice.
+
+## Where this lives
+
+Branch `counterfoil` of `2413003/mk`. The `main` branch of that repository is a different project, the public
+MK Beta website: this code is not part of it, not published and not linked from it.
+`IMPROVEMENTS.md` holds the standing rules, the backlog and the log of changes.
+
+## Run it
+
+```bash
+npm install
+npm start            # http://localhost:3000, embedded Postgres under ./data/pg
+npm test             # game maths, rules, and end-to-end tests over real HTTP
+npm run check        # the tests, then a run-through of the site in a real browser
+npm run preview      # browser-only preview at http://localhost:3200 (no server, one built-in player)
+npm run build:preview  # writes the same preview as a static site to ./dist-preview
+```
+
+To create the operator account, set `ADMIN_EMAIL` and `ADMIN_PASSWORD` (see `.env.example`) and restart.
+Sign in with that account and open **Operator desk**.
+
+Node 20 or later.
+
+## What is in it
+
+**Casino.** Ten games: Dice, Crash, Plinko, Mines, Roulette, Blackjack, Limbo, Hi-Lo, Keno, Wheel.
+Every result is settled on the server. The return to player is printed on each game and on the House rules page.
+
+**Sportsbook.** A live board with in-play prices, singles and accumulators, a bet slip that asks before
+accepting a moved price, and settlement at full time. Fixtures come from a simulation with invented teams.
+
+**Counterfoils.** Every bet leaves a receipt: stake, result, return, and the seed data needed to re-derive
+the result. The Fairness page re-checks any bet in the player's own browser.
+
+**Safer gambling.** Deposit and loss limits (lowering is immediate; raising waits 24 hours and needs
+confirming), a limit prompt before the first deposit, timed reminders, breaks, self-exclusion,
+an always-visible session clock and net position, and signposting to support.
+
+**Accounts and money.** Age gate, identity check before any deposit or bet, sessions, a ledger that records
+every balance movement, deposits and withdrawals through a provider interface.
+
+**Operator desk.** Books by product, a ledger-versus-balances reconciliation, players, flags, adjustments
+with reasons, game settings, and an audit trail of every change.
+
+## How it is put together
+
+```
+server/            Node + Express. One JSON call style: POST /api/<area>/<action>
+  app.js             routes, sessions, security headers, live event stream
+  core.js            wires the services together (tests build on this too)
+  services/          accounts, money (ledger, limits, cashier), casino, crash, sports, operator
+  providers/         the seams for licensed third parties (payments, identity, exclusion register)
+  db/                schema.sql and a small adapter: embedded Postgres locally, real Postgres via DATABASE_URL
+web/               the site. Plain ES modules, no build step
+  shared/            game maths, fairness, rules, sports model: the same files run on the server and in the browser
+  app/               pages and components
+  local/engine.js    answers the server's calls inside the page, for the browser-only preview
+  styles/ fonts/ vendor/
+test/              node:test suites
+tools/             preview server, static export, browser test driver, the pre-push check
+```
+
+### Money
+
+All amounts are whole minor units. Only `ledger.post` changes a balance, always inside a transaction that
+holds the player's row lock, and every movement is a ledger row naming the house account on the other side.
+The operator desk checks that the ledger total equals the sum of player balances.
+
+### Fairness
+
+Per-player games use a committed server seed, a client seed the player controls, and a counter.
+Results come from HMAC-SHA256 over those three (`web/shared/fair.js`). The server seed's hash is shown before
+betting; retiring the pair reveals the seed. Crash is shared, so it uses a hash chain fixed in advance:
+each round's seed hashes to the previous round's seed.
+
+This makes results checkable by the player. It is not a substitute for testing by an approved test house.
+
+### Return tables
+
+Plinko, Keno and Wheel pay from tables. Each table is described by its shape in `web/shared/games.js` and fitted
+by code so the theoretical return lands just under the target. Change the edge in the operator desk and the
+tables refit. Tests assert that no table returns more than its target.
+
+### Rules by jurisdiction
+
+Everything regulator-specific sits in a profile in `web/shared/rules.js`. The `GB` profile encodes our reading of
+the Gambling Commission's rules at the time of writing:
+
+| Rule | Where it is enforced |
+| --- | --- |
+| At least five seconds from the start of one casino game to the next | `admit()` in `services/casino.js`, `placeBet()` in `services/crash.js` |
+| No autoplay, nothing that speeds up a result, one game at a time | no such controls exist; open rounds block new games server-side |
+| A return of the stake or less is not shown as a win | `Verdict` in `web/app/ui.js` |
+| Session time and net position always visible | session strip in `web/app/shell.js` |
+| Age and identity confirmed before deposit or play | `assertCanPlay()` in `services/money.js` |
+| Limit prompt before the first deposit; decreases immediate; increases after 24 hours and confirmed | `services/money.js`, `planLimitChange()` in `rules.js` |
+| Timed reminders, breaks up to six weeks, self-exclusion from six months | `services/money.js` |
+| Withdrawals always open; no cancelling a withdrawal back into play | `cashier.withdraw()` |
+| Net deposits over the review threshold flag the account | `cashier.deposit()` |
+| Marketing off until chosen by channel and product | `limits.setMarketing()` |
+
+Have your compliance lead confirm each value. To launch under another regulator, add a profile.
+
+## Configuration
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `PORT` | `3000` | HTTP port |
+| `DATABASE_URL` | empty | Postgres connection string. Empty uses the embedded engine |
+| `DATA_DIR` | `./data/pg` | Where the embedded engine keeps its files. `memory` keeps nothing |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | empty | Creates the operator account at start-up if it does not exist |
+| `BRAND_NAME` | `Counterfoil` | Name shown in the interface |
+| `JURISDICTION` | `GB` | Which rules profile applies |
+| `SESSION_HOURS` | `12` | Session lifetime |
+| `NODE_ENV` | empty | `production` turns on secure cookies and HSTS |
+
+To rename the brand, set `BRAND_NAME`, and change the title in `web/index.html` and the name in
+`web/local/engine.js`. The split wordmark is drawn only for the name "Counterfoil".
+
+## Deploying
+
+The server is one Node process plus Postgres.
+
+1. Create a Postgres database (Supabase works: use its connection string) and set `DATABASE_URL`.
+   The schema is created at start-up.
+2. Run `npm install --omit=dev && npm start` on any Node host, with `NODE_ENV=production` behind HTTPS.
+3. Set `ADMIN_EMAIL` and `ADMIN_PASSWORD`.
+
+The browser-only preview is a static site: `npm run build:preview` and host `dist-preview/` anywhere,
+GitHub Pages included.
+
+Run a single server instance. The Crash round loop and the sports ticker live in the process; running
+several copies needs a leader lock first.
+
+## Before real money
+
+Demo stand-ins, and what replaces each:
+
+| Area | Now | Needed |
+| --- | --- | --- |
+| Licence | none; the footer says so | an operating licence, and a software licence if you supply the games |
+| Payments | demo credits (`providers/index.js`) | a payment provider that accepts gambling merchants |
+| Identity and age | a form that checks nothing | an identity-verification service, with references kept for audit |
+| Self-exclusion register | always answers "not registered" | the national register check at registration and sign-in |
+| Game outcomes | committed-seed HMAC | testing and certification by an approved test house |
+| Sports data | simulated fixtures | a licensed data and odds feed, and trading controls |
+| Financial checks | a flag on net deposits | the regulator's financial-vulnerability and risk checks |
+| Anti-money-laundering | none | customer due diligence, monitoring, reporting |
+| Customer interaction | limits and reminders only | monitoring for markers of harm, and acting on them |
+| Terms, privacy, complaints | House rules page | full terms, privacy notice, complaints and dispute resolution |
+| Security | sensible defaults | an independent security audit to the regulator's standard |
+
+Not yet built: email verification, password reset, two-factor sign-in, cash-out on sports bets,
+live-dealer or third-party game content, bonuses.
+
+## Third-party code and fonts
+
+- `web/vendor/htm-preact.js`: htm (Apache-2.0) bundled with Preact (MIT). Licences are beside the file.
+- `web/fonts/`: Sora and Courier Prime, both under the SIL Open Font License. Licences are beside the files.

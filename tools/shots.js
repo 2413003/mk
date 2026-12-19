@@ -1,0 +1,303 @@
+// Drives the site in a real browser and saves screenshots. Used while building to look at the pages
+// and to catch console errors.
+//   node tools/shots.js <baseUrl> <outDir> [scenario]
+
+import puppeteer from 'puppeteer-core';
+import { mkdir } from 'node:fs/promises';
+
+const [base = 'http://localhost:3200', outDir = 'scratch/shots', scenario = 'tour'] = process.argv.slice(2);
+await mkdir(outDir, { recursive: true });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const browser = await puppeteer.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: 'new', args: ['--no-sandbox', '--disable-gpu', '--hide-scrollbars', '--disable-component-update', '--disable-background-networking', '--disable-sync', '--no-first-run', '--disable-features=PasswordLeakDetection'] });
+const problems = [];
+
+async function openPage({ width, height, dark = false, mobile = true }) {
+  const page = await browser.newPage();
+  await page.setViewport({ width, height, deviceScaleFactor: 2, isMobile: mobile, hasTouch: mobile });
+  await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: dark ? 'dark' : 'light' }]);
+  page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(`[console ${m.type()}] ${m.text()}`); });
+  page.on('pageerror', (e) => problems.push(`[pageerror] ${e.message}\n${(e.stack || '').split('\n').slice(0, 4).join('\n')}`));
+  page.on('requestfailed', (r) => problems.push(`[requestfailed] ${r.url()} ${r.failure()?.errorText}`));
+  page.on('response', (r) => { if (r.status() >= 400 && !r.url().includes('/api/')) problems.push(`[http ${r.status()}] ${r.url()}`); });
+  return page;
+}
+const shot = (page, name, full = false) => page.screenshot({ path: `${outDir}/${name}.png`, fullPage: full });
+const goto = async (page, hash) => { await page.evaluate((h) => { location.hash = h; }, hash); await sleep(450); };
+const clickText = async (page, text, selector = 'button, a', exact = true) => {
+  const ok = await page.evaluate((t, sel, ex) => {
+    const el = [...document.querySelectorAll(sel)].find((e) => (ex ? e.textContent.trim() === t : e.textContent.trim().startsWith(t)) && !e.disabled);
+    if (!el) return false;
+    el.click();
+    return true;
+  }, text, selector, exact);
+  if (!ok) problems.push(`[missing] no enabled "${text}" on ${await page.evaluate(() => location.hash)}`);
+  return ok;
+};
+
+if (scenario === 'tour') {
+  const page = await openPage({ width: 390, height: 844 });
+  await page.goto(base, { waitUntil: 'networkidle0' });
+  await sleep(600);
+  await shot(page, 'm-home', true);
+
+  await goto(page, 'dice');
+  await shot(page, 'm-dice-before');
+  await clickText(page, 'Roll');
+  await sleep(1500);
+  await shot(page, 'm-dice-after', true);
+
+  await goto(page, 'plinko');
+  await sleep(5200);
+  await clickText(page, 'Drop the ball');
+  await sleep(2600);
+  await shot(page, 'm-plinko', true);
+
+  await goto(page, 'mines');
+  await sleep(5200);
+  await clickText(page, 'Start a round');
+  await sleep(500);
+  await page.evaluate(() => document.querySelectorAll('.minefield button')[7].click());
+  await sleep(400);
+  await page.evaluate(() => document.querySelectorAll('.minefield button:not([disabled])')[2]?.click());
+  await sleep(400);
+  await shot(page, 'm-mines');
+  await clickText(page, 'Take', 'button', false);
+  await sleep(500);
+
+  await goto(page, 'roulette');
+  await sleep(5200);
+  await page.evaluate(() => { const cells = document.querySelectorAll('.felt .nums .cell'); cells[16].click(); cells[4].click(); });
+  await clickText(page, 'Red', '.felt .cell');
+  await clickText(page, 'Spin');
+  await sleep(3400);
+  await shot(page, 'm-roulette', true);
+
+  await goto(page, 'blackjack');
+  await sleep(5200);
+  await clickText(page, 'Deal');
+  await sleep(600);
+  await shot(page, 'm-blackjack');
+  for (let i = 0; i < 6; i++) { if (!(await page.evaluate(() => [...document.querySelectorAll('.moves .btn')].some((b) => b.textContent.trim() === 'Stand' && !b.disabled)))) break; await clickText(page, 'Stand'); await sleep(500); }
+
+  await goto(page, 'crash');
+  await sleep(1500);
+  await shot(page, 'm-crash');
+
+  await goto(page, 'sports');
+  await sleep(800);
+  await page.evaluate(() => { const p = [...document.querySelectorAll('.price:not([disabled])')]; p[0]?.click(); p[4]?.click(); });
+  await sleep(300);
+  await shot(page, 'm-sports', true);
+  await clickText(page, 'Slip', '.tabs button', false);
+  await sleep(400);
+  await shot(page, 'm-slip');
+  await clickText(page, 'Place bet', '.dialog button');
+  await sleep(600);
+  await shot(page, 'm-slip-placed');
+  await clickText(page, 'See my bets', '.dialog button');
+  await sleep(700);
+  await clickText(page, 'Sports', '.subtabs button');
+  await sleep(500);
+  await shot(page, 'm-bets', true);
+
+  for (const name of ['cashier', 'limits', 'fairness', 'account', 'rules', 'operator']) {
+    await goto(page, name);
+    await sleep(700);
+    await shot(page, `m-${name}`, true);
+  }
+  await page.close();
+
+  const dark = await openPage({ width: 390, height: 844, dark: true });
+  await dark.goto(base, { waitUntil: 'networkidle0' });
+  await sleep(600);
+  await shot(dark, 'm-dark-home', true);
+  await goto(dark, 'hilo');
+  await clickText(dark, 'Deal');
+  await sleep(600);
+  await shot(dark, 'm-dark-hilo');
+  await dark.close();
+
+  const desk = await openPage({ width: 1280, height: 860, mobile: false });
+  await desk.goto(base, { waitUntil: 'networkidle0' });
+  await sleep(600);
+  await shot(desk, 'd-home', true);
+  for (const name of ['wheel', 'keno', 'limbo', 'sports', 'roulette', 'operator']) {
+    await goto(desk, name);
+    await sleep(900);
+    await shot(desk, `d-${name}`);
+  }
+  await desk.close();
+}
+
+
+if (scenario === 'flows') {
+  // Preview mode: the fairness check, a full crash round, the remaining games, limits and the operator desk.
+  const page = await openPage({ width: 390, height: 844 });
+  await page.goto(base, { waitUntil: 'networkidle0' });
+  await page.evaluate(() => { try { localStorage.clear(); } catch {} });
+  await page.reload({ waitUntil: 'networkidle0' });
+  await sleep(500);
+
+  await goto(page, 'dice');
+  await clickText(page, 'Roll');
+  await sleep(1400);
+  await clickText(page, 'Check this result');
+  await sleep(700);
+  await shot(page, 'f-check-secret');
+  await clickText(page, 'Start a new pair and reveal the old seed');
+  await sleep(900);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await shot(page, 'f-check-revealed', true);
+  const verdict = await page.evaluate(() => document.querySelector('.note b')?.textContent || '');
+  if (!/matches the hash/.test(verdict)) problems.push(`[fairness] expected a match, saw: ${verdict}`);
+  const same = await page.evaluate(() => [...document.querySelectorAll('.note span')].some((e) => /the same as recorded/.test(e.textContent)));
+  if (!same) problems.push('[fairness] re-derived return did not match the record');
+
+  for (const [route, button, wait] of [['limbo', 'Draw', 1500], ['keno', 'Draw ten numbers', 2600], ['wheel', 'Spin', 3400]]) {
+    await goto(page, route);
+    await sleep(4800);
+    await clickText(page, button);
+    await sleep(wait);
+    await shot(page, `f-${route}`);
+    const stubs = await page.evaluate(() => document.querySelectorAll('.stub').length);
+    if (!stubs) problems.push(`[${route}] no counterfoil after playing`);
+  }
+
+  await goto(page, 'hilo');
+  await sleep(4800);
+  await clickText(page, 'Deal');
+  await sleep(600);
+  await page.evaluate(() => document.querySelector('.moves .btn')?.click());
+  await sleep(600);
+  await shot(page, 'f-hilo');
+  await page.evaluate(() => { const b = [...document.querySelectorAll('.controls .btn')].find((e) => /^Take /.test(e.textContent.trim()) && !e.disabled); b?.click(); });
+  await sleep(500);
+
+  await goto(page, 'crash');
+  let placed = false;
+  for (let i = 0; i < 200 && !placed; i++) {
+    placed = await page.evaluate(() => { const b = [...document.querySelectorAll('.controls .btn')].find((e) => /^Bet on round/.test(e.textContent.trim()) && !e.disabled); if (b) { b.click(); return true; } return false; });
+    await sleep(150);
+  }
+  if (!placed) problems.push('[crash] never managed to place a bet');
+  await sleep(400);
+  await shot(page, 'f-crash-in');
+  let took = false;
+  for (let i = 0; i < 160 && !took; i++) {
+    took = await page.evaluate(() => { const b = [...document.querySelectorAll('.controls .btn')].find((e) => /^Take /.test(e.textContent.trim()) && !e.disabled); if (b && /Take \d/.test(b.textContent)) { b.click(); return true; } return false; });
+    const ended = await page.evaluate(() => /stopped here/.test(document.querySelector('.readout')?.textContent || ''));
+    if (ended) break;
+    await sleep(100);
+  }
+  await sleep(500);
+  await shot(page, 'f-crash-after');
+  await sleep(2500);
+  await shot(page, 'f-crash-later', true);
+
+  await goto(page, 'limits');
+  await sleep(600);
+  await page.type('#limit-loss-day', '25');
+  await page.evaluate(() => document.querySelector('#limit-loss-day').closest('.edit').querySelector('button').click());
+  await sleep(500);
+  await clickText(page, '24 hours');
+  await sleep(400);
+  await shot(page, 'f-break-confirm');
+  await clickText(page, 'Go back');
+
+  await goto(page, 'operator');
+  await sleep(600);
+  await clickText(page, 'Games', '.subtabs button');
+  await sleep(600);
+  await shot(page, 'f-operator-games', true);
+  await clickText(page, 'Audit trail', '.subtabs button');
+  await sleep(600);
+  await shot(page, 'f-operator-audit');
+  await goto(page, 'rules');
+  await sleep(500);
+  await shot(page, 'f-rules', true);
+  await page.close();
+}
+
+if (scenario === 'server') {
+  // Server mode: the real backend. Join, confirm identity, first-deposit limit prompt, play, then the operator.
+  const fs = await import('node:fs/promises');
+  const creds = JSON.parse(await fs.readFile(process.env.TEST_CREDS, 'utf8'));
+  const page = await openPage({ width: 390, height: 844 });
+  await page.goto(base, { waitUntil: 'networkidle2' });
+  await sleep(600);
+  await shot(page, 's-landing', true);
+  await goto(page, 'join');
+  await page.type('#join-email', creds.player.email);
+  await page.type('#join-name', 'Test Player');
+  await page.evaluate(() => { const el = document.querySelector('#join-dob'); el.value = '1990-05-01'; el.dispatchEvent(new Event('input', { bubbles: true })); });
+  await page.type('#join-secret', creds.player.password);
+  await page.click('#join-terms');
+  await shot(page, 's-join', true);
+  await clickText(page, 'Open account');
+  await sleep(900);
+  await shot(page, 's-account-unverified', true);
+  await page.type('#kyc-name', 'Test Player');
+  await page.type('#kyc-post', 'TE5 7ST');
+  await page.type('#kyc-addr', '1 Test Street');
+  await clickText(page, 'Confirm identity');
+  await sleep(700);
+  await goto(page, 'cashier');
+  await sleep(500);
+  await clickText(page, 'Add credits');
+  await sleep(600);
+  await shot(page, 's-limit-prompt');
+  await page.type('#first-limit', '200');
+  await clickText(page, 'Save this limit');
+  await sleep(700);
+  await clickText(page, 'Add credits');
+  await sleep(700);
+  await shot(page, 's-cashier', true);
+  await goto(page, 'dice');
+  await clickText(page, 'Roll');
+  await sleep(1500);
+  await shot(page, 's-dice', true);
+  const bal = await page.evaluate(() => document.querySelector('.purse b')?.textContent);
+  if (!bal || bal === '50.00') problems.push(`[server] balance did not move after a roll: ${bal}`);
+  await goto(page, 'mines');
+  await sleep(5200);
+  await clickText(page, 'Start a round');
+  await sleep(600);
+  await page.evaluate(() => document.querySelectorAll('.minefield button')[12].click());
+  await sleep(500);
+  await shot(page, 's-mines');
+  await page.evaluate(() => { const b = [...document.querySelectorAll('.controls .btn')].find((e) => /^Take /.test(e.textContent.trim()) && !e.disabled); b?.click(); });
+  await sleep(500);
+  await goto(page, 'sports');
+  await sleep(900);
+  await page.evaluate(() => { const p = [...document.querySelectorAll('.price:not([disabled])')]; p[1]?.click(); });
+  await clickText(page, 'Slip', '.tabs button', false);
+  await sleep(400);
+  await clickText(page, 'Place bet', '.dialog button');
+  await sleep(700);
+  await shot(page, 's-bet-placed');
+  await clickText(page, 'Keep browsing', '.dialog button');
+  await goto(page, 'crash');
+  await sleep(2500);
+  await shot(page, 's-crash');
+  await goto(page, 'account');
+  await sleep(400);
+  await clickText(page, 'Sign out');
+  await sleep(700);
+  await goto(page, 'signin');
+  await page.type('#in-email', creds.admin.email);
+  await page.type('#in-secret', creds.admin.password);
+  await clickText(page, 'Sign in', 'button[type="submit"]');
+  await sleep(900);
+  await goto(page, 'operator');
+  await sleep(900);
+  await shot(page, 's-operator', true);
+  await clickText(page, 'Players', '.subtabs button');
+  await sleep(700);
+  await shot(page, 's-operator-players');
+  await page.close();
+}
+
+await browser.close();
+console.log(problems.length ? `PROBLEMS (${problems.length}):\n${[...new Set(problems)].join('\n')}` : 'No console errors, failed requests or missing controls.');
+if (problems.length) process.exitCode = 1;

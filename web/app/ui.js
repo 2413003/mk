@@ -1,0 +1,183 @@
+// Shared interface pieces.
+
+import { html, useEffect, useRef } from '../vendor/htm-preact.js';
+import { fmt, fmtMult, fmtOdds } from '../shared/money.js';
+import { gameMeta, cardLabel, blackjackTotal } from '../shared/games.js';
+import { state, set, now, useTick, useStore, go } from './state.js';
+
+export const Money = ({ v, sign }) => html`<span class="num">${fmt(v, { sign })}</span>`;
+export const unit = () => state.config?.currency?.unit || '';
+export const timeOf = (ms) => new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+export const dateOf = (ms) => new Date(ms).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+export function Field({ id, label, hint, error, children }) {
+  return html`<div class="field">
+    <label for=${id}>${label}</label>
+    ${children}
+    ${error ? html`<span class="err" role="alert">${error}</span>` : hint ? html`<span class="hint">${hint}</span>` : null}
+  </div>`;
+}
+
+export function Seg({ label, value, options, onChange }) {
+  return html`<div class="seg" role="group" aria-label=${label}>
+    ${options.map(([v, text]) => html`<button type="button" key=${v} aria-pressed=${String(v === value)} onClick=${() => onChange(v)}>${text}</button>`)}
+  </div>`;
+}
+
+export function Stepper({ label, value, min, max, onChange, format = (v) => v }) {
+  return html`<div class="stepper" role="group" aria-label=${label}>
+    <button type="button" aria-label=${`Fewer: ${label}`} disabled=${value <= min} onClick=${() => onChange(Math.max(min, value - 1))}>−</button>
+    <output aria-live="polite">${format(value)}</output>
+    <button type="button" aria-label=${`More: ${label}`} disabled=${value >= max} onClick=${() => onChange(Math.min(max, value + 1))}>+</button>
+  </div>`;
+}
+
+// An amount of money as text, with halve and double shortcuts where a stake is being set.
+export function AmountField({ id, label, value, onInput, hint, error, shortcuts = false, disabled = false }) {
+  const scale = (f) => {
+    const n = Number(String(value).replace(/,/g, ''));
+    if (Number.isFinite(n) && n > 0) onInput((Math.max(0.1, Math.round(n * f * 100) / 100)).toFixed(2));
+  };
+  return html`<${Field} id=${id} label=${label} hint=${hint} error=${error}>
+    <div class="withunit">
+      <input id=${id} class="input fig" inputmode="decimal" autocomplete="off" value=${value} disabled=${disabled} onInput=${(e) => onInput(e.target.value)} />
+      ${shortcuts ? html`<button type="button" aria-label="Halve the stake" disabled=${disabled} onClick=${() => scale(0.5)}>½</button>
+        <button type="button" aria-label="Double the stake" disabled=${disabled} onClick=${() => scale(2)}>2×</button>` : null}
+      <span class="unit">${unit()}</span>
+    </div>
+  <//>`;
+}
+
+export function Dialog({ title, children, onClose, labelledBy = 'dialog-title' }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const el = ref.current;
+    const first = el?.querySelector('input, select, button, a[href]');
+    first?.focus();
+    const onKey = (e) => { if (e.key === 'Escape' && onClose) onClose(); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
+  return html`<div class="scrim" onClick=${(e) => { if (e.target === e.currentTarget && onClose) onClose(); }}>
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby=${labelledBy} ref=${ref}>
+      <h2 id=${labelledBy}>${title}</h2>
+      ${children}
+    </div>
+  </div>`;
+}
+
+export function Toasts() {
+  const s = useStore();
+  return html`<div class="toasts" aria-live="polite">${s.toasts.map((t) => html`<div class=${`toast ${t.kind === 'bad' ? 'bad' : ''}`} key=${t.id}>${t.text}</div>`)}</div>`;
+}
+
+// The button that starts a casino game. It waits out the pause the rules require between games,
+// showing how long is left rather than silently refusing.
+export function PaceButton({ onClick, disabled, children, paced = true }) {
+  const s = useStore();
+  const wait = paced ? Math.max(0, s.nextAt - now()) : 0;
+  useTick(100, wait > 0);
+  const total = s.config.profile.casino.minCycleMs || 1;
+  return html`<div class="go">
+    <button type="button" class="btn wide" disabled=${disabled || wait > 0} onClick=${onClick}>
+      ${children}
+      ${wait > 0 ? html`<span class="pace" style=${`width:${Math.min(100, 100 - (wait / total) * 100)}%`}></span>` : null}
+    </button>
+    <span class="wait" aria-live="polite">${wait > 0 ? `The next game can start in ${Math.ceil(wait / 1000)}s.` : ''}</span>
+  </div>`;
+}
+
+// What happened in a bet, in a sentence.
+export function describeBet(bet) {
+  const r = bet.result || {};
+  const p = bet.params || {};
+  switch (bet.game) {
+    case 'dice': return `Rolled ${r.roll?.toFixed(2)}, needing ${p.direction} ${Number(p.target).toFixed(2)}`;
+    case 'limbo': return `Drew ${r.landed?.toFixed(2)}× against a ${Number(p.target).toFixed(2)}× target`;
+    case 'plinko': return `Slot ${r.slot + 1} of ${p.rows + 1}, ${p.rows} rows, ${p.risk} risk`;
+    case 'roulette': return `${r.number} ${r.colour === 'green' ? '' : r.colour}`.trim();
+    case 'keno': return `${r.hits?.length} of ${p.picks?.length} came up`;
+    case 'wheel': return `Segment ${r.segment + 1}, ${p.risk} risk`;
+    case 'mines': return r.outcome === 'bust' ? `${r.mines} mines, hit one after ${r.picked?.length} safe tiles` : `${r.mines} mines, ${r.picked?.length} safe tiles turned`;
+    case 'hilo': return r.outcome === 'bust' ? `Wrong on call ${r.steps}: ${r.cards?.slice(-2).map(cardLabel).join(' then ')}` : `${r.steps} right calls`;
+    case 'blackjack': return r.player ? `You ${blackjackTotal(r.player).total}, dealer ${blackjackTotal(r.dealer).total}${r.doubled ? ', doubled' : ''}` : '';
+    case 'crash': return bet.status === 'won' ? `Left round ${bet.roundId} at ${(bet.cashedE2 / 100).toFixed(2)}×` : `Round ${bet.roundId} stopped before you left`;
+    default: return '';
+  }
+}
+
+export function Stub({ bet, onCheck }) {
+  const meta = gameMeta(bet.game);
+  const won = bet.payout > bet.stake;
+  const mult = bet.game === 'crash' ? (bet.cashedE2 ? `${(bet.cashedE2 / 100).toFixed(2)}×` : '0.00×') : fmtMult(bet.multE4 || 0);
+  return html`<article class="stub" aria-label=${`${meta?.name} bet ${bet.id.slice(-6)}`}>
+    <div class="tab"><small>No.</small><span class="serial">${bet.id.slice(-6).toUpperCase()}</span><small>${timeOf(bet.createdAt || Date.now())}</small></div>
+    <div class="main">
+      <header><span>${meta?.name}</span><span class=${won ? 'won' : ''}>${won ? 'Paid' : bet.payout > 0 ? 'Part returned' : 'No return'}</span></header>
+      <dl>
+        <div><dt>Stake</dt><dd>${fmt(bet.stake)}</dd></div>
+        <div><dt>Multiplier</dt><dd>${mult}</dd></div>
+        <div><dt>Returned</dt><dd class=${won ? 'won' : ''}>${fmt(bet.payout)}</dd></div>
+      </dl>
+      <p>${describeBet(bet)}</p>
+      ${onCheck ? html`<button type="button" class="linkish" onClick=${() => onCheck(bet)}>Check this result</button>` : null}
+    </div>
+  </article>`;
+}
+
+export function checkBet(bet) {
+  set({ verify: { id: bet.id, game: bet.game } });
+  go('fairness');
+}
+
+// The line under a game's stage after a result. A return of the stake or less is stated, not celebrated.
+export function Verdict({ bet }) {
+  if (!bet) return html`<p class="verdict"></p>`;
+  if (bet.payout > bet.stake) return html`<p class="verdict win" role="status">Returned ${fmt(bet.payout)} on a ${fmt(bet.stake)} stake</p>`;
+  if (bet.payout > 0) return html`<p class="verdict" role="status">Returned ${fmt(bet.payout)} of your ${fmt(bet.stake)} stake</p>`;
+  return html`<p class="verdict" role="status">No return on this one</p>`;
+}
+
+export function Card({ card, size = '' }) {
+  if (!card) return html`<div class=${`card back ${size}`} aria-label="Face-down card"></div>`;
+  const red = card.suit === 1 || card.suit === 2;
+  const label = cardLabel(card);
+  return html`<div class=${`card ${red ? 'red' : ''} ${size}`} aria-label=${label}><span>${label.slice(0, -1)}</span><span aria-hidden="true">${label.slice(-1)}</span></div>`;
+}
+
+export const Odds = ({ e3 }) => html`<b class="num">${fmtOdds(e3)}</b>`;
+
+const ICONS = {
+  casino: 'M4 5h16v14H4zM4 10h16M9 5v14',
+  sports: 'M12 3a9 9 0 100 18 9 9 0 000-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18',
+  slip: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6',
+  bets: 'M5 4h14v16H5zM8 8h8M8 12h8M8 16h5',
+  more: 'M5 12h.01M12 12h.01M19 12h.01',
+  cashier: 'M3 7h18v10H3zM3 11h18M7 15h3',
+  limits: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM9 12l2 2 4-4',
+  fair: 'M12 4v16M5 8h14M5 8l-2 6h4zM19 8l-2 6h4zM8 20h8',
+  account: 'M12 12a4 4 0 100-8 4 4 0 000 8zM4 20c1-4 4-6 8-6s7 2 8 6',
+  rules: 'M6 3h9l3 3v15H6zM9 9h6M9 13h6M9 17h4',
+  desk: 'M4 6h16v9H4zM2 19h20M9 15v4M15 15v4',
+};
+export const Icon = ({ name }) => html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d=${ICONS[name]} /></svg>`;
+
+// One small ink drawing per game, used in the lobby list.
+const GLYPHS = {
+  dice: html`<path d="M5 26h30M9 22v8M20 22v8M31 22v8" /><path d="M24 8l4 8 4-8z" fill="currentColor" />`,
+  crash: html`<path d="M5 33h30M5 33V7" /><path d="M5 31c10-1 20-6 27-22" /><path d="M32 9l3 5" />`,
+  plinko: html`<circle cx="20" cy="8" r="1.6" /><circle cx="14" cy="16" r="1.6" /><circle cx="26" cy="16" r="1.6" /><circle cx="8" cy="24" r="1.6" /><circle cx="20" cy="24" r="1.6" /><circle cx="32" cy="24" r="1.6" /><path d="M4 33h7M16.5 33h7M29 33h7" />`,
+  mines: html`<path d="M6 6h28v28H6zM15.3 6v28M24.6 6v28M6 15.3h28M6 24.6h28" /><path d="M18 18l4 4M22 18l-4 4" />`,
+  roulette: html`<circle cx="20" cy="20" r="14" /><circle cx="20" cy="20" r="5" /><path d="M20 6v9M20 25v9M6 20h9M25 20h9" />`,
+  blackjack: html`<rect x="7" y="9" width="16" height="23" rx="2" /><rect x="17" y="7" width="16" height="23" rx="2" fill="var(--paper)" /><path d="M25 14v9M21 18.500h8" />`,
+  limbo: html`<path d="M5 30h30" stroke-dasharray="3 3" /><path d="M5 14h30" /><path d="M20 30V18M15 22l5-5 5 5" />`,
+  hilo: html`<rect x="11" y="6" width="18" height="28" rx="2" /><path d="M20 12l-4 5h8zM20 28l-4-5h8z" fill="currentColor" />`,
+  keno: html`<circle cx="10" cy="11" r="4" /><circle cx="22" cy="11" r="4" fill="currentColor" /><circle cx="33" cy="11" r="3" /><circle cx="10" cy="24" r="4" fill="currentColor" /><circle cx="22" cy="24" r="4" /><circle cx="16" cy="34" r="3" />`,
+  wheel: html`<circle cx="20" cy="21" r="13" /><path d="M20 8v26M7 21h26M10.800 11.800l18.400 18.400M29.200 11.800L10.800 30.200" /><path d="M17 3h6l-3 5z" fill="currentColor" />`,
+};
+export const GameGlyph = ({ id }) => html`<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${GLYPHS[id]}</svg>`;
+
+export function Wordmark({ name }) {
+  if (name === 'Counterfoil') return html`<a class="wordmark" href="#home" aria-label="Counterfoil, home">Counter<span class="perf" aria-hidden="true"></span>foil</a>`;
+  return html`<a class="wordmark" href="#home">${name}</a>`;
+}

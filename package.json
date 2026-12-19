@@ -1,0 +1,31 @@
+{
+  "name": "counterfoil",
+  "version": "0.1.0",
+  "description": "Counterfoil: an original casino and sportsbook platform (demo-credit build)",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "test": "node --test test/*.test.js",
+    "preview": "node tools/preview-server.js",
+    "build:preview": "node tools/make-static.js",
+    "shots": "node tools/shots.js",
+    "check": "node tools/check.js"
+  },
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "express": "^5.3.0",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@fontsource-variable/sora": "^5.3.1",
+    "@fontsource/courier-prime": "^5.3.1",
+    "htm": "^3.1.1",
+    "puppeteer-core": "^26.3.0"
+  },
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  }
+}

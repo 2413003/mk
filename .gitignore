@@ -1,0 +1,6 @@
+node_modules/
+data/
+dist-preview/
+scratch/
+.env
+*.log
