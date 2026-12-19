@@ -66,7 +66,7 @@ export function Rules() {
       <h2>How play is paced</h2>
       <ul class="ruled">
         <li class="limitrow">Each casino game takes at least ${pace} seconds from its start before another can begin.</li>
-        <li class="limitrow">There is no autoplay. Every game starts with your own press.</li>
+        <li class="limitrow">There is no autoplay. Every game starts with your own press, and holding a key or button down never starts the next one.</li>
         <li class="limitrow">Nothing speeds up a result, and you can play one game at a time.</li>
         <li class="limitrow">A return of your stake or less is shown plainly, never as a win.</li>
         <li class="limitrow">Your time played and net position stay on screen while you are signed in.</li>

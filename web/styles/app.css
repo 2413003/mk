@@ -144,6 +144,7 @@ button { cursor: pointer; }
 
 .stepper { display: grid; grid-template-columns: 44px 1fr 44px; align-items: stretch; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--sheet); }
 .stepper button { border: 0; background: var(--wash); font-size: var(--t-md); font-weight: 600; min-height: 42px; }
+.stepper button[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
 .stepper output { display: grid; place-items: center; font-weight: 600; font-variant-numeric: tabular-nums; }
 
 /* ---- Text blocks ---- */

@@ -29,7 +29,7 @@ const shot = (page, name, full = false) => page.screenshot({ path: `${outDir}/${
 const goto = async (page, hash) => { await page.evaluate((h) => { location.hash = h; }, hash); await sleep(450); };
 const clickText = async (page, text, selector = 'button, a', exact = true) => {
   const ok = await page.evaluate((t, sel, ex) => {
-    const el = [...document.querySelectorAll(sel)].find((e) => (ex ? e.textContent.trim() === t : e.textContent.trim().startsWith(t)) && !e.disabled);
+    const el = [...document.querySelectorAll(sel)].find((e) => (ex ? e.textContent.trim() === t : e.textContent.trim().startsWith(t)) && !e.disabled && e.getAttribute('aria-disabled') !== 'true');
     if (!el) return false;
     el.click();
     return true;
@@ -94,7 +94,8 @@ if (scenario === 'tour') {
   await page.evaluate(() => document.querySelectorAll('.minefield button:not([disabled])')[2]?.click());
   await sleep(400);
   await shot(page, 'm-mines');
-  await clickText(page, 'Take', 'button', false);
+  // Hitting a mine ends the round with nothing to take. That is a fair result, not a missing control.
+  if (await page.evaluate(() => !!document.querySelector('.minefield button:not([disabled])'))) await clickText(page, 'Take', 'button', false);
   await sleep(500);
 
   await goto(page, 'roulette');
@@ -110,7 +111,7 @@ if (scenario === 'tour') {
   await clickText(page, 'Deal');
   await sleep(600);
   await shot(page, 'm-blackjack');
-  for (let i = 0; i < 6; i++) { if (!(await page.evaluate(() => [...document.querySelectorAll('.moves .btn')].some((b) => b.textContent.trim() === 'Stand' && !b.disabled)))) break; await clickText(page, 'Stand'); await sleep(500); }
+  for (let i = 0; i < 6; i++) { if (!(await page.evaluate(() => [...document.querySelectorAll('.moves .btn')].some((b) => b.textContent.trim() === 'Stand' && !b.disabled && b.getAttribute('aria-disabled') !== 'true')))) break; await clickText(page, 'Stand'); await sleep(500); }
 
   await goto(page, 'crash');
   await sleep(1500);
@@ -203,13 +204,14 @@ if (scenario === 'flows') {
   await page.evaluate(() => document.querySelector('.moves .btn')?.click());
   await sleep(600);
   await shot(page, 'f-hilo');
-  await page.evaluate(() => { const b = [...document.querySelectorAll('.controls .btn')].find((e) => /^Take /.test(e.textContent.trim()) && !e.disabled); b?.click(); });
+  await page.evaluate(() => { const b = [...document.querySelectorAll('.controls .btn')].find((e) => /^Take /.test(e.textContent.trim()) && !e.disabled && e.getAttribute('aria-disabled') !== 'true'); b?.click(); });
   await sleep(500);
 
   await goto(page, 'crash');
   let placed = false;
-  for (let i = 0; i < 200 && !placed; i++) {
-    placed = await page.evaluate(() => { const b = [...document.querySelectorAll('.controls .btn')].find((e) => /^Bet on round/.test(e.textContent.trim()) && !e.disabled); if (b) { b.click(); return true; } return false; });
+  // A round already in flight can run for close to two minutes (it stops at 1,000× at the latest), so wait that long for betting to open.
+  for (let i = 0; i < 900 && !placed; i++) {
+    placed = await page.evaluate(() => { const b = [...document.querySelectorAll('.controls .btn')].find((e) => /^Bet on round/.test(e.textContent.trim()) && !e.disabled && e.getAttribute('aria-disabled') !== 'true'); if (b) { b.click(); return true; } return false; });
     await sleep(150);
   }
   if (!placed) problems.push('[crash] never managed to place a bet');
@@ -217,7 +219,7 @@ if (scenario === 'flows') {
   await shot(page, 'f-crash-in');
   let took = false;
   for (let i = 0; i < 160 && !took; i++) {
-    took = await page.evaluate(() => { const b = [...document.querySelectorAll('.controls .btn')].find((e) => /^Take /.test(e.textContent.trim()) && !e.disabled); if (b && /Take \d/.test(b.textContent)) { b.click(); return true; } return false; });
+    took = await page.evaluate(() => { const b = [...document.querySelectorAll('.controls .btn')].find((e) => /^Take /.test(e.textContent.trim()) && !e.disabled && e.getAttribute('aria-disabled') !== 'true'); if (b && /Take \d/.test(b.textContent)) { b.click(); return true; } return false; });
     const ended = await page.evaluate(() => /stopped here/.test(document.querySelector('.readout')?.textContent || ''));
     if (ended) break;
     await sleep(100);
@@ -226,6 +228,82 @@ if (scenario === 'flows') {
   await shot(page, 'f-crash-after');
   await sleep(2500);
   await shot(page, 'f-crash-later', true);
+
+  // Keyboard and screen reader. Focus stays on the control that was pressed, each result goes to the one
+  // live region once, and a key held down never starts a second game.
+  const at = () => page.evaluate(() => { const e = document.activeElement; return e && e !== document.body ? `${e.closest('.minefield') ? 'tile' : e.closest('.moves') ? 'move' : ''}:${e.textContent.trim()}` : 'nothing'; });
+  const said = () => page.evaluate(() => document.querySelector('#said')?.textContent || '');
+  const stubCount = () => page.evaluate(() => document.querySelectorAll('.stub').length);
+  const focusButton = (text) => page.evaluate((t) => [...document.querySelectorAll('.controls .btn')].find((b) => b.textContent.trim().startsWith(t))?.focus(), text);
+  const expect = (ok, what) => { if (!ok) problems.push(`[keyboard] ${what}`); };
+  const liveRegions = await page.evaluate(() => document.querySelectorAll('.frame [role="status"]').length);
+  expect(liveRegions === 1, `expected one status region in the frame, found ${liveRegions}`);
+
+  await goto(page, 'dice');
+  await sleep(5200);
+  const before = await stubCount();
+  await focusButton('Roll');
+  await page.keyboard.press('Enter');
+  await sleep(1500);
+  expect(/:Roll$/.test(await at()), `dice: focus should stay on Roll after a result, was on ${await at()}`);
+  expect(/^Rolled [\d.]+, needing (over|under) [\d.]+\. (No return on this one|Returned [\d.,]+ (on a|of your) [\d.,]+ stake)\. Session net [+−]?[\d.,]+\.$/.test(await said()), `dice: the result was not read out as expected: "${await said()}"`);
+  expect(await stubCount() === before + 1, 'dice: one press should play one game');
+  await page.keyboard.press('Enter');
+  await sleep(300);
+  expect(/^The next game can start in \d seconds?\.$/.test(await said()), `dice: a press inside the pause should say how long is left: "${await said()}"`);
+  await shot(page, 'f-keys-dice');
+  await sleep(3600);
+  expect(await stubCount() === before + 1, 'dice: a press inside the pause started a game');
+  await page.keyboard.down('Enter');
+  for (let i = 0; i < 65; i++) { await sleep(100); await page.keyboard.down('Enter'); }
+  await page.keyboard.up('Enter');
+  await sleep(1200);
+  expect(await stubCount() === before + 2, `dice: holding Enter down played ${(await stubCount()) - before - 1} games where one press should play one`);
+  // A press that begins inside the pause and is let go after it starts nothing either.
+  await page.keyboard.press('Enter');
+  await sleep(1500);
+  expect(await stubCount() === before + 3, 'dice: a fresh press after the pause should play a game');
+  await page.keyboard.down('Space');
+  await sleep(4300);
+  await page.keyboard.up('Space');
+  await sleep(1200);
+  expect(await stubCount() === before + 3, 'dice: a press that began inside the pause started a game when it was let go');
+
+  await goto(page, 'blackjack');
+  await sleep(700);
+  await focusButton('Deal');
+  await page.keyboard.press('Enter');
+  await sleep(900);
+  if (/^move:/.test(await at())) {
+    expect(/^You have the .+ The dealer shows the /.test(await said()), `blackjack: the deal was not read out: "${await said()}"`);
+    await page.keyboard.press('Tab');
+    expect(/^move:Stand$/.test(await at()), `blackjack: Tab from Hit should reach Stand, reached ${await at()}`);
+    await page.keyboard.press('Enter');
+    await sleep(900);
+  }
+  expect(/:Deal$/.test(await at()), `blackjack: focus should be on Deal once the hand is over, was on ${await at()}`);
+  expect(/(No return on this one|Returned [\d.,]+ (on a|of your) [\d.,]+ stake)\. Session net /.test(await said()), `blackjack: the result was not read out: "${await said()}"`);
+
+  await goto(page, 'mines');
+  await sleep(5200);
+  await focusButton('Start a round');
+  await page.keyboard.press('Enter');
+  await sleep(800);
+  expect((await at()) === 'tile:', `mines: focus should move to the first tile when a round starts, was on ${await at()}`);
+  expect(/^\d+ mines? (is|are) hidden under 25 tiles\. Turn a tile to begin\.$/.test(await said()), `mines: the start was not read out: "${await said()}"`);
+  await page.keyboard.press('Enter');
+  await sleep(800);
+  await shot(page, 'f-keys-mines');
+  if (/^Tile 1 is safe\. Worth [\d.,]+ now\.$/.test(await said())) {
+    expect((await at()) === 'tile:●', `mines: a turned tile should keep focus, focus was on ${await at()}`);
+    await focusButton('Take');
+    await page.keyboard.press('Enter');
+    await sleep(800);
+    expect(/^Returned [\d.,]+ on a [\d.,]+ stake\. Session net /.test(await said()), `mines: taking the return was not read out: "${await said()}"`);
+  } else {
+    expect(/^Tile 1 was a mine\. No return on this one\. Session net /.test(await said()), `mines: the first tile was not read out: "${await said()}"`);
+  }
+  expect(/:Start a round$/.test(await at()), `mines: focus should be on Start a round once the round is over, was on ${await at()}`);
 
   await goto(page, 'limits');
   await sleep(600);
@@ -298,7 +376,7 @@ if (scenario === 'server') {
   await page.evaluate(() => document.querySelectorAll('.minefield button')[12].click());
   await sleep(500);
   await shot(page, 's-mines');
-  await page.evaluate(() => { const b = [...document.querySelectorAll('.controls .btn')].find((e) => /^Take /.test(e.textContent.trim()) && !e.disabled); b?.click(); });
+  await page.evaluate(() => { const b = [...document.querySelectorAll('.controls .btn')].find((e) => /^Take /.test(e.textContent.trim()) && !e.disabled && e.getAttribute('aria-disabled') !== 'true'); b?.click(); });
   await sleep(500);
   await goto(page, 'sports');
   await sleep(900);

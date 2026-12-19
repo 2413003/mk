@@ -22,7 +22,7 @@ function Strip() {
   const s = useStore();
   useTick(1000, !!s.session);
   const { session, config } = s;
-  return html`<div class="strip" role="status" aria-label="Session">
+  return html`<div class="strip" role="group" aria-label="Session">
     ${session ? html`<span>This session <b>${fmtDuration(now() - session.startedAt)}</b></span><span>Net <b class=${session.net > 0 ? 'gain' : ''}>${fmt(session.net, { sign: true })}</b></span>`
       : html`<span>Demo build. Credits have no cash value.</span>`}
     <span class="tag">${config.mode === 'preview' ? 'Preview, demo credits' : 'Demo credits'}</span>
@@ -102,6 +102,7 @@ export function App() {
     <//>` : null}
     <${RealityCheck} />
     <${Toasts} />
+    <p class="sr" id="said" role="status">${s.said}</p>
   </div>`;
 }
 

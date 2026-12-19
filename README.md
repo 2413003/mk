@@ -54,6 +54,10 @@ the result. The Fairness page re-checks any bet in the player's own browser.
 confirming), a limit prompt before the first deposit, timed reminders, breaks, self-exclusion,
 an always-visible session clock and net position, and signposting to support.
 
+**Keyboard and screen readers.** Each result is read out once through one live region in the frame: what happened,
+what came back, and the session's net position (`say` in `web/app/state.js`, wording in `web/app/say.js`).
+Controls keep keyboard focus while they wait, and focus moves to the next control when a round opens or ends.
+
 **Accounts and money.** Age gate, identity check before any deposit or bet, sessions, a ledger that records
 every balance movement, deposits and withdrawals through a provider interface.
 
@@ -108,6 +112,7 @@ the Gambling Commission's rules at the time of writing:
 | --- | --- |
 | At least five seconds from the start of one casino game to the next | `admit()` in `services/casino.js`, `placeBet()` in `services/crash.js` |
 | No autoplay, nothing that speeds up a result, one game at a time | no such controls exist; open rounds block new games server-side |
+| Each game needs its own press; a key or button held down does not start the next | `PaceButton` and `onePress` in `web/app/ui.js` |
 | A return of the stake or less is not shown as a win | `Verdict` in `web/app/ui.js` |
 | Session time and net position always visible | session strip in `web/app/shell.js` |
 | Age and identity confirmed before deposit or play | `assertCanPlay()` in `services/money.js` |

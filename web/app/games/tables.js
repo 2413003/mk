@@ -3,8 +3,8 @@
 import { html, useState, useRef, useEffect } from '../../vendor/htm-preact.js';
 import { GAMES, E4, maxStakeFor, plinkoTable, plinkoProbs, PLINKO_ROWS, ROULETTE_WHEEL_ORDER, rouletteColour } from '../../shared/games.js';
 import { fmt, fmtMult, fmtPct } from '../../shared/money.js';
-import { useRemembered, useStore } from '../state.js';
-import { Seg, Stepper, PaceButton, Verdict } from '../ui.js';
+import { useRemembered, useStore, say } from '../state.js';
+import { Seg, Stepper, PaceButton, Verdict, off } from '../ui.js';
 import { useCasino, GamePage, StakeField, useFrames, reducedMotion, cssVar } from './shell.js';
 import { Facts, RISK_OPTIONS } from './instant.js';
 
@@ -127,14 +127,17 @@ export function Roulette() {
   const total = Object.values(bets).reduce((sum, v) => sum + v, 0);
   const step = 360 / 37;
 
-  const put = (type, value) => {
+  const put = (type, value, name) => {
     if (c.busy) return;
     const key = `${type}:${value ?? ''}`;
     if (total + chip > c.cfg.maxStake) { c.setError(`The table takes up to ${fmt(c.cfg.maxStake)} a spin.`); return; }
     c.setError(null); setBet(null); setWinner(null);
     setBets({ ...bets, [key]: (bets[key] || 0) + chip });
+    say(`${fmt((bets[key] || 0) + chip)} on ${name}. ${fmt(total + chip)} on the table.`);
   };
   const on = (type, value) => bets[`${type}:${value ?? ''}`];
+  // A cell's name for screen readers says what is riding on it, which the chip shows everyone else.
+  const named = (name, type, value) => (on(type, value) ? `${name}, ${fmt(on(type, value))} on it` : name);
   const Chip = ({ type, value }) => (on(type, value) ? html`<span class="chip">${chipText(on(type, value))}</span>` : null);
 
   async function spin() {
@@ -157,8 +160,8 @@ export function Roulette() {
     return `M${pt(a0, 62)} L${pt(a0, 96)} A96 96 0 0 1 ${pt(a1, 96)} L${pt(a1, 62)} A62 62 0 0 0 ${pt(a0, 62)}Z`;
   };
 
-  const cell = (n) => html`<button type="button" key=${n} class=${`cell ${rouletteColour(n)} ${winner === n ? 'winner' : ''}`} aria-label=${`${n} ${rouletteColour(n)}`} onClick=${() => put('straight', n)}>${n}<${Chip} type="straight" value=${n} /></button>`;
-  const outside = (type, value, text) => html`<button type="button" key=${`${type}${value ?? ''}`} class="cell" onClick=${() => put(type, value)}>${text}<${Chip} type=${type} value=${value} /></button>`;
+  const cell = (n) => html`<button type="button" key=${n} class=${`cell ${rouletteColour(n)} ${winner === n ? 'winner' : ''}`} aria-label=${named(`${n} ${rouletteColour(n)}`, 'straight', n)} onClick=${() => put('straight', n, `${n} ${rouletteColour(n)}`)}>${n}<${Chip} type="straight" value=${n} /></button>`;
+  const outside = (type, value, text) => html`<button type="button" key=${`${type}${value ?? ''}`} class="cell" aria-label=${named(text, type, value)} onClick=${() => put(type, value, text)}>${text}<${Chip} type=${type} value=${value} /></button>`;
 
   const stage = html`<div class="stage">
     <div class="wheelbox" style="width:min(100%,260px)">
@@ -180,7 +183,7 @@ export function Roulette() {
     </div>
     <${Verdict} bet=${bet} />
     <div class="felt">
-      <button type="button" class=${`cell green ${winner === 0 ? 'winner' : ''}`} aria-label="0 green" onClick=${() => put('straight', 0)}>0<${Chip} type="straight" value=${0} /></button>
+      <button type="button" class=${`cell green ${winner === 0 ? 'winner' : ''}`} aria-label=${named('0 green', 'straight', 0)} onClick=${() => put('straight', 0, '0 green')}>0<${Chip} type="straight" value=${0} /></button>
       <div class="nums">${Array.from({ length: 36 }, (_, i) => cell(i + 1))}</div>
       <div class="outside">${[1, 2, 3].map((d) => outside('dozen', d, `${d * 12 - 11} to ${d * 12}`))}</div>
       <div class="outside">${[1, 2, 3].map((d) => outside('column', d, `${d}, ${d + 3}, ${d + 6} to ${d + 33}`))}</div>
@@ -192,7 +195,7 @@ export function Roulette() {
     <div class="field"><span class="label">Chip</span><${Seg} label="Chip value" value=${chip} onChange=${setChip} options=${CHIPS.map((v) => [v, chipText(v)])} /></div>
     <p class="small muted">Tap the table to place a chip. Tap again to add another.</p>
     <${Facts} rows=${[['On the table', fmt(total)], ['Table maximum', fmt(c.cfg.maxStake)]]} />
-    <button type="button" class="btn quiet slim" disabled=${c.busy || !total} onClick=${() => { setBets({}); setBet(null); setWinner(null); }}>Clear the table</button>
+    <button type="button" class="btn quiet slim" ...${off(c.busy || !total, () => { setBets({}); setBet(null); setWinner(null); })}>Clear the table</button>
     <${PaceButton} onClick=${spin} disabled=${c.busy || !total}>Spin<//>`;
 
   return html`<${GamePage} id="roulette" c=${c} rtp=${G.rtp()} stage=${stage} controls=${controls} />`;

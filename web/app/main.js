@@ -50,7 +50,7 @@ async function start(saved) {
     set({ api });
     applyMe(await api.call('auth.me'));
     state.stream = api.subscribe(onEvent);
-    const route = () => { set({ route: location.hash.slice(1) || 'home' }); window.scrollTo(0, 0); };
+    const route = () => { set({ route: location.hash.slice(1) || 'home', said: '' }); window.scrollTo(0, 0); };
     addEventListener('hashchange', route);
     route();
     root.textContent = '';

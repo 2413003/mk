@@ -78,7 +78,8 @@
 /* Mines */
 .minefield { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; width: min(100%, 360px); margin: 0 auto; }
 .minefield button { aspect-ratio: 1; border: 1px solid var(--rule); border-radius: 2px; background: var(--wash); display: grid; place-items: center; font-size: 1.25rem; font-weight: 700; padding: 0; }
-.minefield button:not([disabled]):hover { border-color: var(--ink); }
+.minefield button:not([disabled]):not([aria-disabled="true"]):hover { border-color: var(--ink); }
+.minefield button[aria-disabled="true"] { cursor: default; }
 .minefield button.safe { background: var(--sheet); color: var(--gain); border-color: var(--gain); }
 .minefield button.mine { background: var(--slip); color: var(--slip-stamp); border-color: var(--slip); }
 .minefield button.mine.hit { background: var(--stamp); color: var(--paper); border-color: var(--stamp); }

@@ -27,7 +27,8 @@ These hold for every change, whoever makes it.
 Do the first unticked item that fits in one sitting. Split anything larger. Add new items at the place their
 priority deserves: faults first, then player protection, security, accessibility, then product depth.
 
-- [ ] Keyboard and screen-reader pass on the game stages: arrow-key movement in the Mines, Keno and Roulette grids, results announced once through a live region, focus returned to the action button after a result.
+- [x] Keyboard and screen-reader pass on the game stages, part 1: results announced once through a live region, focus kept on the control that was pressed and moved to the next one when a round opens or ends.
+- [ ] Keyboard and screen-reader pass on the game stages, part 2: arrow-key movement in the Mines, Keno and Roulette grids (one tab stop per grid, arrows follow the layout on screen, Home and End), with run-through checks.
 - [ ] Dialogs trap focus while open and return it to the control that opened them.
 - [ ] Session time limit: the player sets a maximum session length; at the limit, play stops until they sign in again. Server rule plus preview engine plus tests.
 - [ ] Monthly activity statement on the Cashier page: deposits, withdrawals, staked, returned and net by product for a chosen month.
@@ -35,6 +36,9 @@ priority deserves: faults first, then player protection, security, accessibility
 - [ ] Password reset and email verification behind a mail provider interface in `server/providers`, with a stand-in that writes the message to the server log. No real sending.
 - [ ] Two-step sign-in with time-based codes (authenticator app), optional per account.
 - [ ] Remove `'unsafe-inline'` from the style policy: move the remaining inline `style` attributes into classes.
+- [ ] Phone widths: the action button is shown above the stake field but comes after it in the tab and reading order. Make the order on screen and the focus order agree.
+- [ ] Crash for screen readers: say when a round the player has a bet on takes off and where it stops, while the countdown and the climbing multiplier stay silent.
+- [ ] Sportsbook and bet slip for screen readers: bet acceptance, price moves and settlement read out through the frame's live region, and focus kept on the price that was pressed.
 - [ ] Operator desk: filters and date ranges on Bets and Ledger; player notes; a customer-interaction log.
 - [ ] Operator desk: a markers-of-harm view (long sessions, rising stakes, repeated limit increases, deposits declined by limits) built from data already recorded.
 - [ ] Sportsbook: a search box and a "starting soon" view; remember the open market panel per event.
@@ -51,5 +55,6 @@ priority deserves: faults first, then player protection, security, accessibility
 
 Newest first. One line per change: date and time (London), what changed, commit.
 
+- 19 Dec 2026, 19:20. Keyboard and screen readers on the game stages, part 1. Each result is read out once through one live region: what happened, what came back and the session net. The session strip and the pause countdown no longer speak every second. Controls keep focus while they wait, and focus moves on when a round opens or ends. Each game needs its own press, begun once the button is ready: a held key is ignored. The run-through no longer fails when its Mines round hits a mine or a long Crash round is in flight. Read on 19 Dec 2026: Gambling Commission RTS 8A and RTS 14G with its guidance; W3C WCAG 4.1.3 and the ARIA keyboard practices. Not legal advice. 33 tests, plus keyboard checks in the run-through.
 - 19 Dec 2026, 18:55. The preview asks the visitor's age before it opens, and the page asks search engines not to list it. Added `npm run publish:site` for GitHub Pages; not run yet, it waits for Galen's go-ahead.
 - 19 Dec 2026, 14:40. First version: ten games, sportsbook, counterfoils and fairness checker, limits and breaks, cashier, operator desk, browser-only preview, 32 tests.

@@ -10,6 +10,7 @@ import {
 import { planLimitChange, confirmLimitChange, pacingWaitMs, accountBlock, ageOn, PROFILES, DAY, HOUR } from '../web/shared/rules.js';
 import { fmt, parseAmount, fmtMult } from '../web/shared/money.js';
 import { prng, createBoard, advanceBoard, quoteLeg, settleLeg, combinedPriceE3 } from '../web/shared/sportsmodel.js';
+import { verdictText, resultLine, roundLine, cardName, waitLine } from '../web/app/say.js';
 
 const cfg = configFor('any');
 const GB = PROFILES.GB;
@@ -269,4 +270,48 @@ test('sports feed: prices carry a margin, events finish, legs settle', () => {
   assert.ok(q.priceE3 >= 1010);
   assert.equal(quoteLeg(board, { eventId: 'nope', market: 'x', selection: 'y' }), null);
   assert.equal(combinedPriceE3([{ priceE3: 2000 }, { priceE3: 1500 }, { priceE3: 3000, status: 'void' }]), 3000);
+});
+
+test('spoken lines: each result in one line, and a return of the stake or less is never called a win', () => {
+  assert.equal(verdictText({ stake: 100, payout: 250 }), 'Returned 2.50 on a 1.00 stake');
+  assert.equal(verdictText({ stake: 100, payout: 100 }), 'Returned 1.00 of your 1.00 stake');
+  assert.equal(verdictText({ stake: 100, payout: 40 }), 'Returned 0.40 of your 1.00 stake');
+  assert.equal(verdictText({ stake: 100, payout: 0 }), 'No return on this one');
+
+  const down = { net: -300 };
+  const dice = { game: 'dice', stake: 100, payout: 0, result: { roll: 37.42, win: false }, params: { target: 50.5, direction: 'over' } };
+  const mines = (over) => ({ game: 'mines', status: 'open', stake: 100, payout: 0, cashValue: 112, state: { mines: 3, picked: [0], outcome: null }, ...over });
+  const hilo = (cards, over) => ({ game: 'hilo', status: 'open', stake: 100, payout: 0, cashValue: 150, state: { cards, steps: cards.length - 1, outcome: null }, ...over });
+  const hand = (player, dealer, outcome, over) => ({ game: 'blackjack', status: outcome ? 'settled' : 'open', stake: 100, payout: 0, state: { player, dealer, outcome, playerTotal: blackjackTotal(player), dealerTotal: blackjackTotal(dealer) }, ...over });
+  const seven = { rank: 7, suit: 0 }, queen = { rank: 12, suit: 1 }, three = { rank: 3, suit: 3 };
+  const nine = { rank: 9, suit: 3 }, king = { rank: 13, suit: 2 }, six = { rank: 6, suit: 1 }, ace = { rank: 1, suit: 0 };
+
+  const lines = {
+    diceLost: [resultLine(dice, down), 'Rolled 37.42, needing over 50.50. No return on this one. Session net −3.00.'],
+    dicePaid: [resultLine({ ...dice, payout: 196, result: { roll: 80, win: true } }, { net: 96 }), 'Rolled 80.00, needing over 50.50. Returned 1.96 on a 1.00 stake. Session net +0.96.'],
+    crashLost: [resultLine({ game: 'crash', roundId: 12, status: 'lost', stake: 100, payout: 0 }, down), 'Round 12 stopped before you left. No return on this one. Session net −3.00.'],
+    minesStart: [roundLine(mines({ state: { mines: 3, picked: [] } }), null, down), '3 mines are hidden under 25 tiles. Turn a tile to begin.'],
+    minesOne: [roundLine(mines({ state: { mines: 1, picked: [] } }), null, down), '1 mine is hidden under 25 tiles. Turn a tile to begin.'],
+    minesSafe: [roundLine(mines(), { type: 'pick', tile: 0 }, down), 'Tile 1 is safe. Worth 1.12 now.'],
+    minesBust: [roundLine(mines({ status: 'settled', state: { mines: 3, picked: [], outcome: 'bust', hit: 4 } }), { type: 'pick', tile: 4 }, down), 'Tile 5 was a mine. No return on this one. Session net −3.00.'],
+    minesTaken: [roundLine(mines({ status: 'settled', payout: 112, state: { mines: 3, picked: [0], outcome: 'cashed' } }), { type: 'cashout' }, { net: 12 }), 'Returned 1.12 on a 1.00 stake. Session net +0.12.'],
+    hiloStart: [roundLine(hilo([seven]), null, down), 'Your first card is the 7 of spades. Call the next card.'],
+    hiloRight: [roundLine(hilo([seven, queen]), { type: 'hi' }, down), 'The queen of hearts. 1 right, worth 1.50 now.'],
+    hiloBust: [roundLine(hilo([seven, three], { status: 'settled', state: { cards: [seven, three], steps: 1, outcome: 'bust' } }), { type: 'hi' }, down), 'The 3 of clubs. Wrong call. No return on this one. Session net −3.00.'],
+    dealt: [roundLine(hand([nine, king], [six], null), null, down), 'You have the 9 of clubs and the king of diamonds, 19. The dealer shows the 6 of hearts.'],
+    dealtSoft: [roundLine(hand([ace, six], [six], null), null, down), 'You have the ace of spades and the 6 of hearts, soft 17. The dealer shows the 6 of hearts.'],
+    hit: [roundLine(hand([nine, six, three], [six], null), { type: 'hit' }, down), 'You drew the 3 of clubs. You have 18.'],
+    hitBust: [roundLine(hand([nine, six, king], [six], 'bust'), { type: 'hit' }, down), 'You drew the king of diamonds. You have 25. Over 21. No return on this one. Session net −3.00.'],
+    stoodLost: [roundLine(hand([nine, king], [king, king], 'lose'), { type: 'stand' }, down), 'You have 19, the dealer has 20. The dealer wins this hand. No return on this one. Session net −3.00.'],
+    stoodTied: [roundLine(hand([nine, king], [king, nine], 'push', { payout: 100 }), { type: 'stand' }, { net: 0 }), 'You have 19, the dealer has 19. A tie: your stake comes back. Returned 1.00 of your 1.00 stake. Session net 0.00.'],
+    natural: [roundLine(hand([ace, king], [king, nine], 'blackjack', { payout: 250 }), null, { net: 150 }), 'You have the ace of spades and the king of diamonds, 21. The dealer has 19. Blackjack, paid 3 to 2. Returned 2.50 on a 1.00 stake. Session net +1.50.'],
+  };
+  for (const [name, [line, expected]] of Object.entries(lines)) assert.equal(line, expected, name);
+  for (const name of ['diceLost', 'crashLost', 'minesBust', 'hiloBust', 'hitBust', 'stoodLost', 'stoodTied']) {
+    assert.doesNotMatch(lines[name][0].replace('The dealer wins this hand', ''), /\b(win|wins|won|winner|winning|congratulations|well done)\b/i, name);
+  }
+
+  assert.equal(cardName({ rank: 11, suit: 2 }), 'jack of diamonds');
+  assert.equal(waitLine(4200), 'The next game can start in 5 seconds.');
+  assert.equal(waitLine(900), 'The next game can start in 1 second.');
 });

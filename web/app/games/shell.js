@@ -3,8 +3,9 @@
 import { html, useState, useEffect, useRef } from '../../vendor/htm-preact.js';
 import { parseAmount, fmt, fmtPct } from '../../shared/money.js';
 import { gameMeta, GAMES } from '../../shared/games.js';
-import { state, set, call, now, setBalance, bumpSession, readyToPlay, useStore, useRemembered } from '../state.js';
-import { Stub, checkBet, AmountField } from '../ui.js';
+import { state, set, call, now, say, setBalance, bumpSession, readyToPlay, useStore, useRemembered } from '../state.js';
+import { Stub, checkBet, AmountField, onePress } from '../ui.js';
+import { resultLine, roundLine } from '../say.js';
 
 export function useCasino(gameId) {
   const s = useStore();
@@ -37,7 +38,7 @@ export function useCasino(gameId) {
   // the game calls reveal(), after its animation has played. Nothing lets the player skip that.
   async function play(params, stakeOverride) {
     if (busy || !readyToPlay()) return null;
-    setBusy(true); setError(null);
+    setBusy(true); setError(null); say('');
     try {
       const out = await call('casino.play', { game: gameId, stake: stakeOverride ?? stake, params });
       set({ nextAt: out.nextAt });
@@ -49,7 +50,7 @@ export function useCasino(gameId) {
         setBalance(out.balance);
         bumpSession(out.bet.stake, out.bet.payout);
         record(out.bet);
-        if (alive.current) setBusy(false);
+        if (alive.current) { setBusy(false); say(resultLine(out.bet, state.session)); }
       };
       pending.current = reveal;
       return { ...out, reveal };
@@ -67,7 +68,7 @@ export function useCasino(gameId) {
 
   async function start(params) {
     if (busy || !readyToPlay()) return null;
-    setBusy(true); setError(null);
+    setBusy(true); setError(null); say('');
     try {
       const out = await call('casino.start', { game: gameId, stake, params });
       set({ nextAt: out.nextAt, openRound: null });
@@ -75,6 +76,7 @@ export function useCasino(gameId) {
       setBalance(out.balance);
       bumpSession(out.round.stake, 0);
       if (out.round.status === 'settled') finished(out.round);
+      say(roundLine(out.round, null, state.session));
       return out.round;
     } catch (err) {
       fail(err);
@@ -92,6 +94,7 @@ export function useCasino(gameId) {
       setBalance(out.balance);
       if (out.round.stake > round.stake) bumpSession(out.round.stake - round.stake, 0);
       if (out.round.status === 'settled') finished(out.round);
+      say(roundLine(out.round, action, state.session));
       return out.round;
     } catch (err) {
       fail(err);
@@ -124,7 +127,7 @@ export function GamePage({ id, c, rtp, stage, controls, children }) {
   const meta = gameMeta(id);
   const cfg = s.config.games[id];
   const other = s.openRound && s.openRound !== id ? gameMeta(s.openRound) : null;
-  return html`<div class="game">
+  return html`<div class="game" onKeyDown=${onePress}>
     <div class="titlebar">
       <h1>${meta.name}</h1>
       <span class="pill" title="Theoretical return to player">Returns ${fmtPct(rtp)}</span>

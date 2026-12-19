@@ -2,8 +2,11 @@
 
 import { html, useEffect, useRef } from '../vendor/htm-preact.js';
 import { fmt, fmtMult, fmtOdds } from '../shared/money.js';
-import { gameMeta, cardLabel, blackjackTotal } from '../shared/games.js';
-import { state, set, now, useTick, useStore, go } from './state.js';
+import { gameMeta, cardLabel } from '../shared/games.js';
+import { state, set, now, say, useTick, useStore, go } from './state.js';
+import { describeBet, verdictText, cardName, waitLine } from './say.js';
+
+export { describeBet };
 
 export const Money = ({ v, sign }) => html`<span class="num">${fmt(v, { sign })}</span>`;
 export const unit = () => state.config?.currency?.unit || '';
@@ -24,11 +27,20 @@ export function Seg({ label, value, options, onChange }) {
   </div>`;
 }
 
+// A control that is unavailable for a moment stays where the keyboard can find it. It is marked
+// aria-disabled and ignores presses, instead of leaving the tab order and dropping the player's focus.
+export const off = (when, onClick) => ({ 'aria-disabled': when ? 'true' : undefined, onClick: when ? undefined : onClick });
+
+// One press, one action. A key held down repeats; the repeats are thrown away, so continued contact
+// with a key never starts the next game, makes a second move or stacks another chip. Steppers only set
+// a number, so they may repeat.
+export const onePress = (e) => { if (e.repeat && (e.key === 'Enter' || e.key === ' ') && e.target.closest?.('button') && !e.target.closest('.stepper')) e.preventDefault(); };
+
 export function Stepper({ label, value, min, max, onChange, format = (v) => v }) {
   return html`<div class="stepper" role="group" aria-label=${label}>
-    <button type="button" aria-label=${`Fewer: ${label}`} disabled=${value <= min} onClick=${() => onChange(Math.max(min, value - 1))}>−</button>
+    <button type="button" aria-label=${`Fewer: ${label}`} ...${off(value <= min, () => onChange(Math.max(min, value - 1)))}>−</button>
     <output aria-live="polite">${format(value)}</output>
-    <button type="button" aria-label=${`More: ${label}`} disabled=${value >= max} onClick=${() => onChange(Math.min(max, value + 1))}>+</button>
+    <button type="button" aria-label=${`More: ${label}`} ...${off(value >= max, () => onChange(Math.min(max, value + 1)))}>+</button>
   </div>`;
 }
 
@@ -72,38 +84,32 @@ export function Toasts() {
 }
 
 // The button that starts a casino game. It waits out the pause the rules require between games,
-// showing how long is left rather than silently refusing.
+// showing how long is left rather than silently refusing. While it waits it keeps keyboard focus
+// (aria-disabled, not disabled): pressed early, it says how long is left and starts nothing.
+// Each game needs its own press, begun once the button is ready: a key held down is ignored until it is
+// released (see onePress), and so is a press that began during the pause and is let go after it.
 export function PaceButton({ onClick, disabled, children, paced = true }) {
   const s = useStore();
   const wait = paced ? Math.max(0, s.nextAt - now()) : 0;
   useTick(100, wait > 0);
   const total = s.config.profile.casino.minCycleMs || 1;
+  const notReady = !!disabled || wait > 0;
+  const early = useRef(false); // the press under way began before the button was ready
+  const down = () => { early.current = notReady; };
+  const press = () => {
+    const began = early.current;
+    early.current = false;
+    if (wait > 0) say(waitLine(wait));
+    else if (!began && !disabled && onClick) onClick();
+  };
+  const keyDown = (e) => { onePress(e); if (!e.repeat && (e.key === 'Enter' || e.key === ' ')) down(); };
   return html`<div class="go">
-    <button type="button" class="btn wide" disabled=${disabled || wait > 0} onClick=${onClick}>
+    <button type="button" class="btn wide" aria-disabled=${notReady ? 'true' : undefined} onClick=${press} onPointerDown=${down} onKeyDown=${keyDown} onBlur=${() => { early.current = false; }}>
       ${children}
       ${wait > 0 ? html`<span class="pace" style=${`width:${Math.min(100, 100 - (wait / total) * 100)}%`}></span>` : null}
     </button>
-    <span class="wait" aria-live="polite">${wait > 0 ? `The next game can start in ${Math.ceil(wait / 1000)}s.` : ''}</span>
+    <span class="wait">${wait > 0 ? waitLine(wait) : ''}</span>
   </div>`;
-}
-
-// What happened in a bet, in a sentence.
-export function describeBet(bet) {
-  const r = bet.result || {};
-  const p = bet.params || {};
-  switch (bet.game) {
-    case 'dice': return `Rolled ${r.roll?.toFixed(2)}, needing ${p.direction} ${Number(p.target).toFixed(2)}`;
-    case 'limbo': return `Drew ${r.landed?.toFixed(2)}× against a ${Number(p.target).toFixed(2)}× target`;
-    case 'plinko': return `Slot ${r.slot + 1} of ${p.rows + 1}, ${p.rows} rows, ${p.risk} risk`;
-    case 'roulette': return `${r.number} ${r.colour === 'green' ? '' : r.colour}`.trim();
-    case 'keno': return `${r.hits?.length} of ${p.picks?.length} came up`;
-    case 'wheel': return `Segment ${r.segment + 1}, ${p.risk} risk`;
-    case 'mines': return r.outcome === 'bust' ? `${r.mines} mines, hit one after ${r.picked?.length} safe tiles` : `${r.mines} mines, ${r.picked?.length} safe tiles turned`;
-    case 'hilo': return r.outcome === 'bust' ? `Wrong on call ${r.steps}: ${r.cards?.slice(-2).map(cardLabel).join(' then ')}` : `${r.steps} right calls`;
-    case 'blackjack': return r.player ? `You ${blackjackTotal(r.player).total}, dealer ${blackjackTotal(r.dealer).total}${r.doubled ? ', doubled' : ''}` : '';
-    case 'crash': return bet.status === 'won' ? `Left round ${bet.roundId} at ${(bet.cashedE2 / 100).toFixed(2)}×` : `Round ${bet.roundId} stopped before you left`;
-    default: return '';
-  }
 }
 
 export function Stub({ bet, onCheck }) {
@@ -131,18 +137,17 @@ export function checkBet(bet) {
 }
 
 // The line under a game's stage after a result. A return of the stake or less is stated, not celebrated.
+// Screen readers hear the result once, through the frame's live region (say), so this line has no role.
 export function Verdict({ bet }) {
   if (!bet) return html`<p class="verdict"></p>`;
-  if (bet.payout > bet.stake) return html`<p class="verdict win" role="status">Returned ${fmt(bet.payout)} on a ${fmt(bet.stake)} stake</p>`;
-  if (bet.payout > 0) return html`<p class="verdict" role="status">Returned ${fmt(bet.payout)} of your ${fmt(bet.stake)} stake</p>`;
-  return html`<p class="verdict" role="status">No return on this one</p>`;
+  return html`<p class=${`verdict ${bet.payout > bet.stake ? 'win' : ''}`}>${verdictText(bet)}</p>`;
 }
 
 export function Card({ card, size = '' }) {
-  if (!card) return html`<div class=${`card back ${size}`} aria-label="Face-down card"></div>`;
+  if (!card) return html`<div class=${`card back ${size}`} role="img" aria-label="Face-down card"></div>`;
   const red = card.suit === 1 || card.suit === 2;
   const label = cardLabel(card);
-  return html`<div class=${`card ${red ? 'red' : ''} ${size}`} aria-label=${label}><span>${label.slice(0, -1)}</span><span aria-hidden="true">${label.slice(-1)}</span></div>`;
+  return html`<div class=${`card ${red ? 'red' : ''} ${size}`} role="img" aria-label=${cardName(card)}><span>${label.slice(0, -1)}</span><span aria-hidden="true">${label.slice(-1)}</span></div>`;
 }
 
 export const Odds = ({ e3 }) => html`<b class="num">${fmtOdds(e3)}</b>`;

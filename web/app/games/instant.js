@@ -4,7 +4,7 @@ import { html, useState, useRef, useEffect } from '../../vendor/htm-preact.js';
 import { GAMES, E4, maxStakeFor, kenoTable, wheelTable, KENO_NUMBERS, KENO_MAX_PICKS, WHEEL_SEGMENTS, payoutOf } from '../../shared/games.js';
 import { fmt, fmtMult, fmtPct } from '../../shared/money.js';
 import { useRemembered } from '../state.js';
-import { Field, Seg, PaceButton, Verdict } from '../ui.js';
+import { Field, Seg, PaceButton, Verdict, off } from '../ui.js';
 import { useCasino, GamePage, StakeField, useFrames, reducedMotion } from './shell.js';
 
 const RISK_OPTIONS = [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']];
@@ -92,7 +92,7 @@ export function Limbo() {
 
   const stage = html`<div class="stage">
     <p class="muted small" style="text-align:center">Target ${p.target.toFixed(2)}×</p>
-    <p class=${`bigfig ${bet ? (bet.result.win ? 'win' : 'lost') : ''}`} aria-live="polite">${(shown ?? 1).toFixed(2)}×</p>
+    <p class=${`bigfig ${bet ? (bet.result.win ? 'win' : 'lost') : ''}`}>${(shown ?? 1).toFixed(2)}×</p>
     <${Verdict} bet=${bet} />
   </div>`;
 
@@ -167,7 +167,7 @@ export function Keno() {
     <${Facts} rows=${[['Your numbers', `${picks.length} of ${KENO_MAX_PICKS}`], ['Top prize', picks.length ? fmtMult(Math.max(...table)) : '–']]} />
     <div class="choices">
       <button type="button" class="btn quiet slim" disabled=${c.busy} onClick=${quick}>Pick for me</button>
-      <button type="button" class="btn quiet slim" disabled=${c.busy || !picks.length} onClick=${() => { setPicks([]); setDrawn([]); setBet(null); }}>Clear</button>
+      <button type="button" class="btn quiet slim" ...${off(c.busy || !picks.length, () => { setPicks([]); setDrawn([]); setBet(null); })}>Clear</button>
     </div>
     <${PaceButton} onClick=${draw} disabled=${c.busy || !picks.length || !!c.stakeError}>Draw ten numbers<//>`;
 

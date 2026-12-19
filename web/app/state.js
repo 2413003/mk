@@ -20,6 +20,7 @@ export const state = {
   crash: null,        // { round, history, myBet }
   verify: null,       // a bet handed to the fairness checker
   openRound: null,    // an unfinished round in some other game
+  said: '',           // the line screen readers are given: one live region in the frame shows it
 };
 
 export function set(patch) {
@@ -86,6 +87,12 @@ export function toast(text, kind = 'ok') {
 export function go(route) {
   if (location.hash.slice(1) !== route) location.hash = route;
   else set({ route });
+}
+
+// Read a line out through the frame's one live region. Each result is said once: games clear the line
+// when a game starts, so the same words can be heard again after the next one.
+export function say(text) {
+  if (state.said !== text) set({ said: text });
 }
 
 export const openDialog = (dialog) => set({ dialog });

@@ -3,10 +3,11 @@
 import { html, useState, useEffect, useRef } from '../../vendor/htm-preact.js';
 import { CRASH, crashMultiplierE2, checkStake } from '../../shared/games.js';
 import { fmt, parseAmount } from '../../shared/money.js';
-import { state, set, call, now, setBalance, bumpSession, readyToPlay, useStore, useRemembered, useTick } from '../state.js';
+import { state, set, call, now, say, setBalance, bumpSession, readyToPlay, useStore, useRemembered, useTick } from '../state.js';
 import { AmountField, Field, PaceButton, Verdict } from '../ui.js';
 import { GamePage, cssVar } from './shell.js';
 import { Facts } from './instant.js';
+import { resultLine } from '../say.js';
 
 // A crash bet can be settled by the player's own request or by the server (automatic exit, or the
 // round stopping). Both paths land here, and only the first one counts.
@@ -16,6 +17,7 @@ export function settleCrashBet(bet, balance) {
   set({ crash: { ...crash, myBet: bet, settledAt: Date.now() } });
   if (balance != null) setBalance(balance);
   bumpSession(0, bet.payout || 0);
+  say(resultLine({ ...bet, game: 'crash', payout: bet.payout || 0 }, state.session));
 }
 
 export function Crash() {
@@ -100,6 +102,7 @@ export function Crash() {
       set({ crash: { ...state.crash, myBet: out.bet }, nextAt: now() + s.config.profile.casino.minCycleMs });
       setBalance(out.balance);
       bumpSession(stake, 0);
+      say(`You are in round ${out.bet.roundId} for ${fmt(stake)}.`);
     } catch (err) {
       if (err.code === 'TOO_SOON' && err.waitMs) set({ nextAt: now() + err.waitMs });
       setError(err.message);
@@ -141,16 +144,12 @@ export function Crash() {
     </div>
   </div>`;
 
-  let action;
-  if (round?.phase === 'running' && inThis && mine.status === 'open') {
-    action = html`<div class="go"><button type="button" class="btn wide" disabled=${busy} onClick=${leave}><span ref=${take}>Take your return</span></button></div>`;
-  } else if (round?.phase === 'betting' && inThis) {
-    action = html`<div class="go"><button type="button" class="btn wide" disabled>You are in for ${fmt(mine.stake)}</button></div>`;
-  } else if (round?.phase === 'betting') {
-    action = html`<${PaceButton} onClick=${place} disabled=${busy || Number.isNaN(stake) || autoBad}>Bet on round ${round.id}<//>`;
-  } else {
-    action = html`<div class="go"><button type="button" class="btn wide" disabled>Betting opens with the next round</button></div>`;
-  }
+  // One button from betting to flight, so keyboard focus stays on it while its job changes.
+  let act = { text: 'Betting opens with the next round', off: true };
+  if (round?.phase === 'running' && inThis && mine.status === 'open') act = { text: html`<span ref=${take}>Take your return</span>`, press: leave, off: busy };
+  else if (round?.phase === 'betting' && inThis) act = { text: `You are in for ${fmt(mine.stake)}`, off: true };
+  else if (round?.phase === 'betting') act = { text: `Bet on round ${round.id}`, press: place, off: busy || Number.isNaN(stake) || autoBad, paced: true };
+  const action = html`<${PaceButton} onClick=${act.press} disabled=${act.off} paced=${!!act.paced}>${act.text}<//>`;
 
   const locked = busy || (inThis && mine.status === 'open');
   const controls = html`
