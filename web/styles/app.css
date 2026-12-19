@@ -201,6 +201,11 @@ tr:last-child td { border-bottom: 0; }
 .dialog { width: 100%; max-width: 480px; max-height: 92%; overflow: auto; background: var(--paper); border: 1px solid var(--rule); border-bottom: 0; padding: 20px 16px calc(20px + env(safe-area-inset-bottom, 0)); display: grid; gap: 14px; }
 @media (min-width: 640px) { .scrim { align-items: center; } .dialog { border-bottom: 1px solid var(--rule); padding: 24px; } }
 .dialog .actions { display: grid; gap: 8px; }
+/* The panel takes focus only from a pointer, on its plain text. The title takes it from the page: when a dialog
+   arrives unasked the keyboard starts there, and the ring shows where it is. */
+.dialog:focus-visible { outline: none; }
+.dialog h2 { justify-self: start; }
+.dialog h2:focus-visible { outline-offset: 4px; }
 .toasts { position: fixed; z-index: 60; left: 12px; right: 12px; top: 98px; display: grid; gap: 8px; justify-items: center; pointer-events: none; }
 .toast { pointer-events: auto; max-width: 440px; padding: 10px 14px; background: var(--ink); color: var(--on-ink); border-radius: var(--radius); font-size: var(--t-sm); }
 .toast.bad { background: var(--stamp); color: var(--paper); }

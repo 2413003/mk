@@ -17,9 +17,11 @@ function useRound(c) {
   const acted = useRef(false); // focus is only ever moved after the player has pressed something here
   // When the control just pressed leaves the page (Deal gives way to Hit and Stand, or the round ends),
   // focus goes to the next thing to press instead of falling back to the top of the page.
+  // A control that has just been switched off (a Mines tile when the round ends on a mine) still holds
+  // focus for a moment before the browser lets go of it: that counts as having lost it.
   useEffect(() => {
     const at = document.activeElement;
-    if (!acted.current || (at && at !== document.body)) return;
+    if (!acted.current || (at && at !== document.body && !at.matches(':disabled'))) return;
     document.querySelector(open ? '.minefield button:not(.safe), .moves .btn' : '.controls .go .btn')?.focus({ preventScroll: true });
   }, [round]);
   const start = async (params) => { acted.current = true; const r = await c.start(params); if (r) setRound(r); };

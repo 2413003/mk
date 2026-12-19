@@ -12,6 +12,7 @@ import { fmt, parseAmount, fmtMult } from '../web/shared/money.js';
 import { prng, createBoard, advanceBoard, quoteLeg, settleLeg, combinedPriceE3 } from '../web/shared/sportsmodel.js';
 import { verdictText, resultLine, roundLine, cardName, waitLine } from '../web/app/say.js';
 import { nextCell } from '../web/app/grid.js';
+import { tabTo, outside } from '../web/app/modal.js';
 
 const cfg = configFor('any');
 const GB = PROFILES.GB;
@@ -416,4 +417,63 @@ test('grid keys: arrows follow the grid as drawn, Home and End find the ends, an
   assert.equal(nextCell(mines, 12, 'End', { metaKey: true }), 24);
   assert.equal(nextCell(mines, 99, 'ArrowDown'), null, 'a place that is not in the grid');
   assert.equal(nextCell([], 0, 'ArrowDown'), null);
+});
+
+test('dialogs: Tab goes round the controls inside and never leaves, and the whole page behind is found', () => {
+  // Three controls. Tab from the last goes to the first, and Shift+Tab from the first goes to the last.
+  assert.equal(tabTo(3, 2, false), 0);
+  assert.equal(tabTo(3, 0, true), 2);
+  // Anywhere else among them, the browser's own next stop is already inside the dialog: the key is left alone.
+  assert.equal(tabTo(3, 0, false), null);
+  assert.equal(tabTo(3, 1, false), null);
+  assert.equal(tabTo(3, 1, true), null);
+  assert.equal(tabTo(3, 2, true), null);
+  // Focus on the title, or lost: Tab goes to the first control and Shift+Tab to the last.
+  assert.equal(tabTo(3, -1, false), 0);
+  assert.equal(tabTo(3, -1, true), 2);
+  assert.equal(tabTo(3, 7, false), 0, 'a place that is not in the dialog counts as lost');
+  // One control: both keys stay on it. None: the keyboard stays on the title (-1).
+  assert.equal(tabTo(1, 0, false), 0);
+  assert.equal(tabTo(1, 0, true), 0);
+  assert.equal(tabTo(0, -1, false), -1);
+  assert.equal(tabTo(0, -1, true), -1);
+  assert.equal(tabTo(0, 0, false), -1);
+  // Whatever the state, the answer is a place in the dialog or its title, and the key is only left to the
+  // browser when the browser's next stop is inside the dialog too.
+  for (let count = 0; count <= 6; count++) for (let at = -1; at <= count; at++) for (const shift of [false, true]) {
+    const to = tabTo(count, at, shift);
+    const where = `${count} controls, focus at ${at}, ${shift ? 'Shift+Tab' : 'Tab'}`;
+    if (to === null) assert.ok(shift ? at > 0 && at < count : at >= 0 && at < count - 1, where);
+    else assert.ok(Number.isInteger(to) && to >= -1 && to < Math.max(count, 0) && (to >= 0 || count === 0), where);
+  }
+
+  // The page as it is built: a frame holding the bars, the page, the tabs, a dialog of its own, and the
+  // two live regions; and a dialog deep inside the page.
+  const node = (name, ...children) => { const el = { name, children, parentElement: null }; for (const c of children) c.parentElement = el; return el; };
+  const inPage = node('dialog in the page', node('its button'));
+  const inFrame = node('dialog in the frame', node('its button'));
+  const body = node('body',
+    node('app', node('frame',
+      node('top bar', node('balance')), node('session strip'),
+      node('body row', node('rail', node('rail link')), node('column', node('main', node('heading'), inPage, node('form', node('field'))), node('footer', node('footer link')))),
+      node('tabs', node('tab')), inFrame, node('messages'), node('spoken line'))),
+    node('script'));
+  const names = (list) => list.map((el) => el.name);
+  assert.deepEqual(names(outside(inPage, body)), ['heading', 'form', 'footer', 'rail', 'top bar', 'session strip', 'tabs', 'dialog in the frame', 'messages', 'spoken line', 'script']);
+  assert.deepEqual(names(outside(inFrame, body)), ['top bar', 'session strip', 'body row', 'tabs', 'messages', 'spoken line', 'script']);
+  // Between them, the dialog and what was found account for every part of the page, and nothing found
+  // holds the dialog: switching the found parts off leaves the dialog working and nothing else.
+  for (const dialog of [inPage, inFrame]) {
+    const found = new Set(outside(dialog, body));
+    const up = (el) => { const chain = []; for (let n = el; n; n = n.parentElement) chain.push(n); return chain; };
+    for (const el of up(dialog)) assert.ok(!found.has(el), `${el.name} holds the dialog and must stay on`);
+    const all = (el) => [el, ...el.children.flatMap(all)];
+    for (const el of all(body)) {
+      const chain = up(el);
+      const inside = chain.includes(dialog), holds = up(dialog).includes(el), off = chain.some((n) => found.has(n));
+      assert.ok(inside || holds ? !off : off, `${el.name} behind "${dialog.name}"`);
+    }
+  }
+  assert.deepEqual(outside(body, body), [], 'nothing is outside the top itself');
+  assert.deepEqual(outside(node('loose'), body), [], 'something not on the page has nothing around it');
 });

@@ -67,6 +67,36 @@ const focusClearOfBars = (page) => page.evaluate(() => {
   return box.top >= document.querySelector('.topbar').getBoundingClientRect().bottom && box.bottom <= floor;
 });
 
+// Dialogs. A dialog takes the keyboard when it opens, keeps it while it is open, and gives it back to the
+// control it came from when it closes. The newest dialog is the last one in the page.
+const flag = (ok, what) => { if (!ok) problems.push(`[dialog] ${what}`); };
+const dialogUp = (page, title) => page.evaluate((t) => [...document.querySelectorAll('.dialog h2')].some((h) => h.textContent.trim().startsWith(t)), title);
+const focusInDialog = (page) => page.evaluate(() => { const top = [...document.querySelectorAll('.dialog')].pop(); return !!top && top.contains(document.activeElement); });
+const focusOnTitle = (page, title) => page.evaluate((t) => document.activeElement.matches('.dialog h2') && document.activeElement.textContent.trim() === t, title);
+// The controls behind the newest dialog that could still be reached: there should be none.
+const reachableBehind = (page) => page.evaluate(() => {
+  const top = [...document.querySelectorAll('.dialog')].pop();
+  return [...document.querySelectorAll('a[href], button, input, select, textarea, [tabindex]')].filter((e) => !top.contains(e) && !e.closest('[inert]')).map((e) => e.getAttribute('aria-label') || e.textContent.trim() || e.id).slice(0, 4).join(', ');
+});
+const liveRegionsOn = (page) => page.evaluate(() => !document.querySelector('#said').closest('[inert]') && !document.querySelector('.toasts').closest('[inert]'));
+const leftSwitchedOff = (page) => page.evaluate(() => document.querySelectorAll('[inert]').length);
+// Make the reminder due now. It normally arrives after the interval the player chose.
+const remindNow = (page) => page.evaluate(async () => {
+  const { state, set } = await import(new URL('app/state.js', document.baseURI).href);
+  set({ session: { ...state.session, realityDueAt: 0 } });
+});
+// Tab until focus comes back to where it began, noting every stop that was not inside the newest dialog.
+async function tabRound(page, where, key = 'Tab') {
+  const began = await focusName(page);
+  for (let i = 1; i <= 24; i++) {
+    await press(page, key);
+    if (!(await focusInDialog(page))) flag(false, `${where}: ${key} number ${i} left the dialog for "${await focusName(page)}"`);
+    if (await focusName(page) === began) return i;
+  }
+  flag(false, `${where}: ${key} never came back round to "${began}"`);
+  return 0;
+}
+
 if (scenario === 'tour') {
   // The door: a first visit is asked its age before anything else shows, and the answer is remembered.
   const inside = (p) => p.evaluate(() => !!document.querySelector('.frame'));
@@ -184,6 +214,12 @@ if (scenario === 'tour') {
   await clickText(dark, 'Deal');
   await sleep(600);
   await shot(dark, 'm-dark-hilo');
+  // The reminder in the dark theme, with the keyboard on its title.
+  await dark.keyboard.press('Tab');
+  await remindNow(dark);
+  await sleep(400);
+  flag(await focusOnTitle(dark, 'A moment to check in'), `the reminder in the dark theme should open with the keyboard on its title, it was on "${await focusName(dark)}"`);
+  await shot(dark, 'm-dark-reminder');
   await dark.close();
 
   const desk = await openPage({ width: 1280, height: 860, mobile: false });
@@ -203,6 +239,19 @@ if (scenario === 'tour') {
   await walkGrid(desk, 'roulette at desk width', [['ArrowDown', /^6 /], ['ArrowDown', /^18 /], ['ArrowDown', /^30 /], ['ArrowDown', /^13 to 24$/], ['ArrowDown', /^2, 5, 8 to 35$/], ['ArrowDown', /^Red$/], ['ArrowDown', /^Red$/], ['ArrowRight', /^Black$/], ['End', /^19 to 36$/], ['Home', /^1 to 18$/], ['ArrowUp', /^1, 4, 7 to 34$/], ['ArrowUp', /^1 to 12$/], ['ArrowUp', /^26 /]]);
   await shot(desk, 'd-keys-roulette');
   if (await desk.evaluate(() => document.querySelectorAll('.felt .chip').length)) problems.push('[keyboard] roulette at desk width: moving with the arrow keys put a chip down');
+  // On a desk the slip opens from the rail, and closing it gives the keyboard back to the rail.
+  await desk.focus('.rail button');
+  await desk.keyboard.press('Enter');
+  await sleep(300);
+  flag(await dialogUp(desk, 'Your bet slip') && await focusInDialog(desk), `desk: Enter on Slip in the rail should open the slip and put the keyboard in it, it was on "${await focusName(desk)}"`);
+  flag(!(await reachableBehind(desk)), `desk: behind the slip these could still be reached: ${await reachableBehind(desk)}`);
+  await tabRound(desk, 'the slip at desk width');
+  await shot(desk, 'd-slip');
+  await desk.keyboard.press('Escape');
+  await sleep(300);
+  flag(!(await dialogUp(desk, 'Your bet slip')), 'desk: Escape should close the slip');
+  flag(await desk.evaluate(() => document.activeElement === document.querySelector('.rail button')), `desk: when the slip closes the keyboard should go back to Slip in the rail, it went to "${await focusName(desk)}"`);
+  flag(await leftSwitchedOff(desk) === 0, 'desk: part of the page was left switched off after the slip closed');
   await desk.close();
 }
 
@@ -422,10 +471,107 @@ if (scenario === 'flows') {
   await page.type('#limit-loss-day', '25');
   await page.evaluate(() => document.querySelector('#limit-loss-day').closest('.edit').querySelector('button').click());
   await sleep(500);
-  await clickText(page, '24 hours');
-  await sleep(400);
+  // The question before a break. Enter held down on "24 hours" opens it and answers nothing in it.
+  const focusText = (text) => page.evaluate((t) => [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === t)?.focus(), text);
+  const onBreak = () => page.evaluate(() => !!document.querySelector('.note.alert'));
+  await focusText('24 hours');
+  await page.keyboard.down('Enter');
+  await sleep(300);
+  for (let i = 0; i < 6; i++) { await page.keyboard.down('Enter'); await sleep(50); }
+  await page.keyboard.up('Enter');
+  await sleep(300);
+  flag(await dialogUp(page, 'Take a break for 24 hours?') && !(await onBreak()), 'break: Enter held down on "24 hours" should open the question and answer nothing in it');
+  flag(/^Start my break$/.test(await focusName(page)), `break: the question should open with the keyboard on its first answer, it was on "${await focusName(page)}"`);
+  flag(await page.evaluate(() => { const d = document.querySelector('.dialog'); return /cannot be undone/.test(document.getElementById(d.getAttribute('aria-describedby'))?.textContent || '') && document.getElementById(d.getAttribute('aria-labelledby'))?.textContent === 'Take a break for 24 hours?'; }), 'break: the question should be named by its title and described by what a break does');
+  flag(!(await reachableBehind(page)), `break: behind the question these could still be reached: ${await reachableBehind(page)}`);
+  flag(await liveRegionsOn(page), 'break: messages and spoken lines should stay on while a dialog is open');
+  const round = [];
+  for (let i = 0; i < 4; i++) { await page.keyboard.press('Tab'); round.push(await focusName(page)); }
+  flag(round.join(' | ') === 'Go back | Start my break | Go back | Start my break', `break: Tab should go round the two answers, it went ${round.join(' | ')}`);
+  await press(page, 'Shift+Tab');
+  flag(/^Go back$/.test(await focusName(page)), `break: Shift+Tab on the first answer should go to the last, it went to "${await focusName(page)}"`);
   await shot(page, 'f-break-confirm');
-  await clickText(page, 'Go back');
+  await page.keyboard.press('Escape');
+  await sleep(300);
+  flag(!(await dialogUp(page, 'Take a break')) && !(await onBreak()), 'break: Escape should close the question and start nothing');
+  flag(/^24 hours$/.test(await focusName(page)), `break: when the question closes the keyboard should go back to "24 hours", it went to "${await focusName(page)}"`);
+  flag(await leftSwitchedOff(page) === 0, 'break: part of the page was left switched off after the question closed');
+  await page.keyboard.press('Enter');
+  await sleep(300);
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await sleep(300);
+  flag(!(await dialogUp(page, 'Take a break')) && !(await onBreak()) && /^24 hours$/.test(await focusName(page)), `break: "Go back" should close the question and give the keyboard back to "24 hours", it went to "${await focusName(page)}"`);
+
+  // The reminder arrives unasked while Roll has the keyboard. It opens on its title, so a key already on
+  // its way presses nothing; it cannot be closed without an answer; and no game can be played behind it.
+  await goto(page, 'dice');
+  await sleep(5200);
+  const played = await stubCount();
+  await focusButton('Roll');
+  await remindNow(page);
+  await sleep(300);
+  flag(await focusOnTitle(page, 'A moment to check in'), `reminder: it should open with the keyboard on its title, it was on "${await focusName(page)}"`);
+  flag(await page.evaluate(() => /^You have been signed in for /.test(document.getElementById(document.querySelector('.dialog').getAttribute('aria-describedby'))?.textContent || '')), 'reminder: it should be described by the time signed in');
+  await shot(page, 'f-reminder');
+  await page.keyboard.press('Enter');
+  await page.keyboard.down('Enter');
+  for (let i = 0; i < 6; i++) { await page.keyboard.down('Enter'); await sleep(50); }
+  await page.keyboard.up('Enter');
+  await page.keyboard.press('Space');
+  await page.keyboard.press('Escape');
+  await page.mouse.click(8, 8);
+  await sleep(300);
+  flag(await dialogUp(page, 'A moment to check in'), 'reminder: Enter, Space, Escape and a press on the dimmed page should all leave it up');
+  flag(await focusInDialog(page), `reminder: a press on the dimmed page took the keyboard out of it, to "${await focusName(page)}"`);
+  flag(!(await reachableBehind(page)), `reminder: behind it these could still be reached: ${await reachableBehind(page)}`);
+  flag(await stubCount() === played, 'reminder: a game was played behind it');
+  const answers = [];
+  for (let i = 0; i < 3; i++) { await page.keyboard.press('Tab'); answers.push(await focusName(page)); }
+  flag(answers.join(' | ') === 'Keep playing | Limits and breaks | Keep playing', `reminder: Tab should go round its answers, it went ${answers.join(' | ')}`);
+  await press(page, 'Shift+Tab');
+  flag(/^Limits and breaks$/.test(await focusName(page)), `reminder: Shift+Tab on the first answer should go to the last, it went to "${await focusName(page)}"`);
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await sleep(500);
+  flag(!(await dialogUp(page, 'A moment to check in')), 'reminder: "Keep playing" should answer it');
+  flag(/:Roll$/.test(await at()), `reminder: once answered the keyboard should go back to Roll, it went to ${await at()}`);
+  flag(await leftSwitchedOff(page) === 0, 'reminder: part of the page was left switched off after it was answered');
+  flag(await stubCount() === played, 'reminder: answering it played a game');
+
+  // The bet slip on a phone opens from the tabs. The reminder can arrive on top of it: then only the
+  // reminder has the keyboard, and the slip gets it back afterwards.
+  await goto(page, 'sports');
+  await sleep(800);
+  await page.evaluate(() => document.querySelector('.price:not([disabled])')?.click());
+  await sleep(300);
+  await page.focus('.tabs button');
+  await page.keyboard.press('Enter');
+  await sleep(300);
+  flag(await dialogUp(page, 'Your bet slip') && await focusInDialog(page), `slip: Enter on Slip in the tabs should open it and put the keyboard in it, it was on "${await focusName(page)}"`);
+  flag(!(await reachableBehind(page)), `slip: behind it these could still be reached: ${await reachableBehind(page)}`);
+  const inSlip = await focusName(page);
+  flag(await tabRound(page, 'the slip') > 2, 'slip: Tab should go round several controls');
+  await tabRound(page, 'the slip', 'Shift+Tab');
+  await remindNow(page);
+  await sleep(300);
+  flag(await focusOnTitle(page, 'A moment to check in'), `reminder over the slip: the keyboard should move to the reminder's title, it was on "${await focusName(page)}"`);
+  await page.keyboard.press('Escape');
+  await sleep(300);
+  flag(await dialogUp(page, 'Your bet slip') && await dialogUp(page, 'A moment to check in'), 'reminder over the slip: Escape should close neither');
+  flag(!(await reachableBehind(page)), `reminder over the slip: these could still be reached under it: ${await reachableBehind(page)}`);
+  await shot(page, 'f-reminder-over-slip');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await sleep(500);
+  flag(!(await dialogUp(page, 'A moment to check in')) && await dialogUp(page, 'Your bet slip'), 'reminder over the slip: answering it should leave the slip open');
+  flag(await focusInDialog(page) && await focusName(page) === inSlip, `reminder over the slip: the keyboard should go back to "${inSlip}" in the slip, it went to "${await focusName(page)}"`);
+  flag(!(await reachableBehind(page)), `slip: after the reminder, these could be reached behind it: ${await reachableBehind(page)}`);
+  await page.keyboard.press('Escape');
+  await sleep(300);
+  flag(!(await dialogUp(page, 'Your bet slip')), 'slip: Escape should close it');
+  flag(await page.evaluate(() => document.activeElement === document.querySelector('.tabs button')), `slip: when it closes the keyboard should go back to Slip in the tabs, it went to "${await focusName(page)}"`);
+  flag(await leftSwitchedOff(page) === 0, 'slip: part of the page was left switched off after it closed');
 
   await goto(page, 'operator');
   await sleep(600);
@@ -466,12 +612,27 @@ if (scenario === 'server') {
   await sleep(700);
   await goto(page, 'cashier');
   await sleep(500);
-  await clickText(page, 'Add credits');
+  // The first deposit is met by the limit prompt. It has to be answered, so Escape leaves it up. Once it
+  // is answered the keyboard goes back to "Add credits", which was switched off while the server replied.
+  const focusNamed = (text, within = '') => page.evaluate((t, w) => [...document.querySelectorAll(`${w} button`)].find((b) => b.textContent.trim() === t)?.focus(), text, within);
+  await focusNamed('Add credits');
+  await page.keyboard.press('Enter');
   await sleep(600);
+  flag(await dialogUp(page, 'Set a deposit limit first') && await focusInDialog(page), `limit prompt: it should open with the keyboard inside it, it was on "${await focusName(page)}"`);
+  flag(!(await reachableBehind(page)), `limit prompt: behind it these could still be reached: ${await reachableBehind(page)}`);
+  await page.keyboard.press('Escape');
+  await page.mouse.click(8, 8);
+  await sleep(300);
+  flag(await dialogUp(page, 'Set a deposit limit first') && await focusInDialog(page), 'limit prompt: Escape and a press on the dimmed page should leave it up, with the keyboard in it');
+  await tabRound(page, 'the limit prompt');
   await shot(page, 's-limit-prompt');
   await page.type('#first-limit', '200');
-  await clickText(page, 'Save this limit');
+  await focusNamed('Save this limit', '.dialog');
+  await page.keyboard.press('Enter');
   await sleep(700);
+  flag(!(await dialogUp(page, 'Set a deposit limit first')), 'limit prompt: saving a limit should close it');
+  flag(/^Add credits$/.test(await focusName(page)), `limit prompt: once answered the keyboard should go back to "Add credits", it went to "${await focusName(page)}"`);
+  flag(await leftSwitchedOff(page) === 0, 'limit prompt: part of the page was left switched off after it closed');
   await clickText(page, 'Add credits');
   await sleep(700);
   await shot(page, 's-cashier', true);

@@ -62,6 +62,14 @@ Home and End move between cells, following the grid as it is drawn at that width
 `useGridKeys` in `web/app/ui.js`). Moving never turns a tile, picks a number or places a chip: that takes Enter
 or Space, one press at a time.
 
+**Dialogs.** The bet slip on a phone, the question before a break or an exclusion, the limit prompt before a
+first deposit and the reminder are dialogs (`Dialog` in `web/app/ui.js`, its key logic in `web/app/modal.js`).
+While one is open it is the only part of the page that can be used: Tab and Shift+Tab go round its controls,
+and the page behind is switched off for the pointer, the keyboard and screen readers. When it closes, the
+keyboard goes back to the control it came from. The reminder arrives unasked, so it opens with the keyboard on
+its title, where a key already on its way presses nothing, and it stays until one of its answers is pressed.
+A key held down presses nothing in any dialog.
+
 **Accounts and money.** Age gate, identity check before any deposit or bet, sessions, a ledger that records
 every balance movement, deposits and withdrawals through a provider interface.
 
@@ -122,6 +130,7 @@ the Gambling Commission's rules at the time of writing:
 | Age and identity confirmed before deposit or play | `assertCanPlay()` in `services/money.js` |
 | Limit prompt before the first deposit; decreases immediate; increases after 24 hours and confirmed | `services/money.js`, `planLimitChange()` in `rules.js` |
 | Timed reminders, breaks up to six weeks, self-exclusion from six months | `services/money.js` |
+| A reminder stays on screen until the player answers it | `RealityCheck` in `web/app/views/account.js`; `Dialog` in `web/app/ui.js` switches off the page behind it. The server does not yet refuse a stake while a reminder waits: see the backlog |
 | Withdrawals always open; no cancelling a withdrawal back into play | `cashier.withdraw()` |
 | Net deposits over the review threshold flag the account | `cashier.deposit()` |
 | Marketing off until chosen by channel and product | `limits.setMarketing()` |

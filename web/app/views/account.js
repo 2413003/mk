@@ -1,9 +1,9 @@
 // Joining, signing in, the account page, the cashier and the safer-gambling tools.
 
-import { html, useState, useEffect } from '../../vendor/htm-preact.js';
+import { html, useState, useEffect, useRef } from '../../vendor/htm-preact.js';
 import { fmt, parseAmount, fmtDuration } from '../../shared/money.js';
 import { state, set, call, applyMe, refresh, toast, go, now, useStore, useTick, setBalance } from '../state.js';
-import { Field, AmountField, Dialog, Seg, dateOf } from '../ui.js';
+import { Field, AmountField, Dialog, Seg, dateOf, off } from '../ui.js';
 
 const until = (ms) => new Date(ms).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
@@ -134,7 +134,7 @@ export function Account() {
 }
 
 // ---- Cashier ----
-function LimitPrompt({ onDone }) {
+function LimitPrompt({ onDone, returnTo }) {
   const [amount, setAmount] = useState('');
   const [period, setPeriod] = useState('week');
   const [error, setError] = useState(null);
@@ -148,13 +148,13 @@ function LimitPrompt({ onDone }) {
     if (Number.isNaN(minor) || minor <= 0) { setError('Enter a limit such as 50.00.'); return; }
     run(() => call('limits.set', { kind: 'deposit', period, amount: minor }));
   };
-  return html`<${Dialog} title="Set a deposit limit first">
-    <p>Before your first deposit, choose the most you want to be able to add. You can lower it at any time; raising it takes 24 hours.</p>
+  return html`<${Dialog} title="Set a deposit limit first" describedBy="first-limit-why" returnTo=${returnTo}>
+    <p id="first-limit-why">Before your first deposit, choose the most you want to be able to add. You can lower it at any time; raising it takes 24 hours.</p>
     <${Seg} label="Limit period" value=${period} onChange=${setPeriod} options=${[['day', 'Per day'], ['week', 'Per week'], ['month', 'Per month']]} />
     <${AmountField} id="first-limit" label="The most I can add" value=${amount} onInput=${setAmount} error=${error} />
     <div class="actions">
-      <button type="button" class="btn" disabled=${busy} onClick=${save}>Save this limit</button>
-      <button type="button" class="btn quiet" disabled=${busy} onClick=${() => run(() => call('limits.decline'))}>I do not want a limit</button>
+      <button type="button" class="btn" ...${off(busy, save)}>Save this limit</button>
+      <button type="button" class="btn quiet" ...${off(busy, () => run(() => call('limits.decline')))}>I do not want a limit</button>
     </div>
   <//>`;
 }
@@ -168,6 +168,7 @@ export function Cashier() {
   const [error, setError] = useState(null);
   const [prompt, setPrompt] = useState(false);
   const [lines, setLines] = useState(null);
+  const addButton = useRef(null); // where the keyboard goes back to when the limit prompt closes
   const load = () => call('cashier.statement').then(setLines).catch(() => setLines([]));
   useEffect(() => { if (user) load(); }, [user?.id, user?.balance]);
   if (!user) return html`<${SignIn} />`;
@@ -196,13 +197,13 @@ export function Cashier() {
   const typeName = { deposit: 'Added', withdrawal: 'Taken out', stake: 'Stake', return: 'Return', refund: 'Refund', adjustment: 'Adjustment' };
   return html`<div class="head"><h1>Cashier</h1><p>Your balance is <b class="num">${fmt(user.balance)}</b> ${config.currency.name}.</p></div>
     ${config.demo ? html`<p class="note"><b>Demo credits only.</b> Credits have no cash value. Adding them costs nothing and taking them out pays nothing. No card or bank details are asked for anywhere in this build.</p>` : null}
-    ${prompt ? html`<${LimitPrompt} onDone=${() => { setPrompt(false); }} />` : null}
+    ${prompt ? html`<${LimitPrompt} returnTo=${addButton} onDone=${() => { setPrompt(false); }} />` : null}
     <div class="two">
       <section class="section">
         <h2>Add credits</h2>
         <div class="amounts">${[2500, 5000, 10000, 25000].map((v) => html`<button type="button" key=${v} class="btn quiet slim" onClick=${() => setAmount(fmt(v))}>${v / 100}</button>`)}</div>
         <${AmountField} id="deposit-amount" label="Amount" value=${amount} onInput=${setAmount} hint=${`From ${fmt(config.cashier.minDeposit)} to ${fmt(config.cashier.maxDeposit)}`} />
-        <button type="button" class="btn" disabled=${busy} onClick=${deposit} style="justify-self:start">Add credits</button>
+        <button type="button" class="btn" ref=${addButton} disabled=${busy} onClick=${deposit} style="justify-self:start">Add credits</button>
         <p class="small muted"><a href="#limits">Review your deposit limits</a></p>
       </section>
       <section class="section">
@@ -319,8 +320,8 @@ export function Limits() {
       </div>
     </section>
 
-    ${confirm ? html`<${Dialog} title=${confirm.kind === 'break' ? `Take a break for ${confirm.text}?` : `Exclude yourself for ${confirm.text}?`} onClose=${() => setConfirm(null)}>
-      <p>${confirm.kind === 'break'
+    ${confirm ? html`<${Dialog} title=${confirm.kind === 'break' ? `Take a break for ${confirm.text}?` : `Exclude yourself for ${confirm.text}?`} describedBy="confirm-what" onClose=${() => setConfirm(null)}>
+      <p id="confirm-what">${confirm.kind === 'break'
         ? 'You will not be able to deposit or bet until the break ends. You can still take credits out. This cannot be undone or shortened.'
         : 'You will be signed out now and will not be able to deposit or bet for the whole period. You can sign in to take credits out. This cannot be undone or shortened, and we will not send you offers.'}</p>
       <div class="actions">
@@ -335,14 +336,17 @@ export function Limits() {
 }
 
 // ---- The reminder that interrupts play ----
+// It arrives unasked, often while a game button has the keyboard. So it opens with the keyboard on its
+// title, not on an answer: a key already on its way presses nothing, and the answer takes a press of
+// its own. It has no way to close but its answers, and nothing behind it can be used until then.
 export function RealityCheck() {
   const s = useStore();
   useTick(5000, !!s.session);
   const ses = s.session;
   if (!ses || !s.user || now() < ses.realityDueAt) return null;
   const answer = async () => { try { applyMe(await call('limits.acknowledge')); } catch { /* try again on the next tick */ } };
-  return html`<${Dialog} title="A moment to check in">
-    <p>You have been signed in for <b>${fmtDuration(now() - ses.startedAt)}</b>.</p>
+  return html`<${Dialog} title="A moment to check in" startAt="title" describedBy="reminder-time">
+    <p id="reminder-time">You have been signed in for <b>${fmtDuration(now() - ses.startedAt)}</b>.</p>
     <dl class="kv"><dt>Staked</dt><dd>${fmt(ses.staked)}</dd><dt>Returned</dt><dd>${fmt(ses.returned)}</dd><dt>Net</dt><dd>${fmt(ses.net, { sign: true })}</dd></dl>
     <div class="actions">
       <button type="button" class="btn" onClick=${answer}>Keep playing</button>

@@ -1,6 +1,6 @@
 // The frame around every page: top bar, session strip, navigation, footer, and the dialogs that sit above them.
 
-import { html, useState } from '../vendor/htm-preact.js';
+import { html, useState, useEffect } from '../vendor/htm-preact.js';
 import { fmt, fmtDuration } from '../shared/money.js';
 import { GAMES } from '../shared/games.js';
 import { state, now, call, applyMe, toast, go, useStore, useTick } from './state.js';
@@ -48,6 +48,8 @@ function Footer() {
 export function App() {
   const s = useStore();
   const [slipOpen, setSlipOpen] = useState(false);
+  // The slip closes when the page changes, so it never sits over a page the player has just been sent to.
+  useEffect(() => { setSlipOpen(false); }, [s.route]);
   const { user, config } = s;
   const hidden = config.mode === 'preview' && (s.route === 'join' || s.route === 'signin'); // the preview has one built-in player
   const route = PAGES[s.route] && !hidden ? s.route : 'home';
@@ -96,7 +98,7 @@ export function App() {
       ${link('bets', 'bets', 'My bets', route === 'bets')}
       ${link('account', 'more', 'More', ['account', 'cashier', 'limits', 'fairness', 'rules', 'operator'].includes(route))}
     </nav>
-    ${slipOpen ? html`<${Dialog} title="Your bet slip" labelledBy="slip-title" onClose=${() => setSlipOpen(false)}>
+    ${slipOpen ? html`<${Dialog} title="Your bet slip" onClose=${() => setSlipOpen(false)}>
       <${Slip} heading=${false} onDone=${() => setSlipOpen(false)} />
       <button type="button" class="btn quiet" onClick=${() => setSlipOpen(false)}>Close</button>
     <//>` : null}

@@ -1,11 +1,12 @@
 // Shared interface pieces.
 
-import { html, useEffect, useRef, useState } from '../vendor/htm-preact.js';
+import { html, useLayoutEffect, useRef, useState } from '../vendor/htm-preact.js';
 import { fmt, fmtMult, fmtOdds } from '../shared/money.js';
 import { gameMeta, cardLabel } from '../shared/games.js';
 import { state, set, now, say, useTick, useStore, go } from './state.js';
 import { describeBet, verdictText, cardName, waitLine } from './say.js';
 import { nextCell } from './grid.js';
+import { tabTo, outside } from './modal.js';
 
 export { describeBet };
 
@@ -89,19 +90,104 @@ export function AmountField({ id, label, value, onInput, hint, error, shortcuts 
   <//>`;
 }
 
-export function Dialog({ title, children, onClose, labelledBy = 'dialog-title' }) {
-  const ref = useRef(null);
-  useEffect(() => {
-    const el = ref.current;
-    const first = el?.querySelector('input, select, button, a[href]');
-    first?.focus();
-    const onKey = (e) => { if (e.key === 'Escape' && onClose) onClose(); };
+// A dialog is modal: while it is open it is the only part of the page that can be used.
+// - It takes the keyboard when it opens: its first control, or its title when it arrives unasked
+//   (startAt="title", the reminder), so that a key already on its way presses nothing.
+// - Tab and Shift+Tab go round its controls and never leave (tabTo). The page behind it is switched off:
+//   out of reach of the pointer, the keyboard and a screen reader (outside). The live regions stay on,
+//   so a message or a spoken line is still heard.
+// - Escape, or a press on the dimmed page, closes it when it has an onClose. One that must be answered
+//   has none, and stays until it is answered.
+// - A key held down presses nothing in it (onePress), so the press that opened it cannot also answer it.
+// - When it closes, the keyboard goes back to the control it came from. Give returnTo (a ref) when that
+//   control is switched off while it waits, and so has lost focus before the dialog opens.
+// Dialogs can sit one on another: the reminder can arrive over the bet slip. The one in front is the one
+// drawn last, which is the last in the page. Only that one has the keyboard; one behind it is switched
+// off with the rest of the page, and gets the keyboard back when the one in front closes.
+const TAB_STOPS = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+const LIVE_REGIONS = '[aria-live], [role="status"], [role="alert"]';
+const openDialogs = []; // { el, wake } for each dialog on screen
+let dialogCount = 0;
+const follows = (a, b) => !!(a.compareDocumentPosition(b) & 4); // b comes after a in the page
+const inFront = () => openDialogs.reduce((front, d) => (!front || follows(front.el, d.el) ? d : front), null);
+const takesFocus = (el) => !!el && el.isConnected && !el.matches(':disabled') && !el.closest('[inert]') && el.getClientRects().length > 0;
+
+export function Dialog({ title, children, onClose, describedBy, startAt = 'first', returnTo }) {
+  const box = useRef(null);
+  const heading = useRef(null);
+  const switchedOff = useRef([]);
+  const latest = useRef(null);
+  latest.current = { onClose, returnTo };
+  const [id] = useState(() => `dialog-${++dialogCount}`);
+  const isInFront = () => inFront()?.el === box.current;
+  const stops = () => [...box.current.querySelectorAll(TAB_STOPS)].filter((c) => c.getClientRects().length > 0);
+  const takeKeyboard = () => ((startAt === 'title' ? null : stops()[0]) || heading.current).focus();
+  const switchOffTheRest = () => {
+    if (!isInFront()) return;
+    const scrim = box.current.parentElement;
+    // Never a dialog drawn in front of this one, even one so new that it has not opened yet.
+    const holdsOneInFront = (el) => [el, ...el.querySelectorAll('.scrim')].some((x) => x.classList.contains('scrim') && follows(scrim, x));
+    for (const el of outside(scrim, document.body)) {
+      if (!el.inert && !el.matches(LIVE_REGIONS) && !holdsOneInFront(el)) { el.inert = true; switchedOff.current.push(el); }
+    }
+  };
+
+  useLayoutEffect(() => {
+    const el = box.current;
+    const active = document.activeElement;
+    const me = { el, wake: () => { switchOffTheRest(); if (!el.contains(document.activeElement)) takeKeyboard(); } };
+    openDialogs.push(me);
+    // One that opens behind another waits: it takes the keyboard when the one in front closes (wake).
+    const cameFrom = isInFront() && active && active !== document.body ? active : null;
+    if (isInFront()) { switchOffTheRest(); takeKeyboard(); }
+
+    const onKey = (e) => {
+      if (!isInFront()) return;
+      onePress(e);
+      if (e.key === 'Escape') { latest.current.onClose?.(); return; }
+      if (e.key !== 'Tab' || e.altKey || e.ctrlKey || e.metaKey) return;
+      const list = stops();
+      const to = tabTo(list.length, list.indexOf(document.activeElement), e.shiftKey);
+      if (to === null) return;
+      e.preventDefault();
+      (list[to] || heading.current).focus();
+    };
     document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
+    // A control that is switched off or taken away while it has focus would drop the keyboard onto the
+    // page behind. It goes to the title instead, where it presses nothing.
+    const keep = new MutationObserver(() => {
+      const at = document.activeElement;
+      if (isInFront() && (!el.contains(at) || at.matches(':disabled'))) heading.current.focus();
+    });
+    keep.observe(el, { subtree: true, childList: true, attributes: true, attributeFilter: ['disabled'] });
+
+    return () => {
+      keep.disconnect();
+      document.removeEventListener('keydown', onKey);
+      openDialogs.splice(openDialogs.indexOf(me), 1);
+      for (const other of switchedOff.current) other.inert = false;
+      switchedOff.current = [];
+      const asked = latest.current.returnTo?.current || null;
+      const back = [cameFrom, asked].find(takesFocus);
+      const next = inFront();
+      if (next) {
+        if (back && next.el.contains(back)) back.focus();
+        next.wake();
+      } else if (back) back.focus();
+      else if (cameFrom || asked) {
+        // The control it came from has gone: the top of the page is the next best place.
+        const top = document.querySelector('#main h1');
+        if (top) { top.tabIndex = -1; top.focus(); }
+      }
+    };
   }, []);
-  return html`<div class="scrim" onClick=${(e) => { if (e.target === e.currentTarget && onClose) onClose(); }}>
-    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby=${labelledBy} ref=${ref}>
-      <h2 id=${labelledBy}>${title}</h2>
+  // Anything drawn behind the dialog after it opened is switched off as well.
+  useLayoutEffect(switchOffTheRest);
+
+  const onScrim = (e) => e.target === e.currentTarget;
+  return html`<div class="scrim" onMouseDown=${(e) => { if (onScrim(e)) e.preventDefault(); }} onClick=${(e) => { if (onScrim(e) && onClose) onClose(); }}>
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby=${`${id}-title`} aria-describedby=${describedBy} tabindex="-1" ref=${box}>
+      <h2 id=${`${id}-title`} tabindex="-1" ref=${heading}>${title}</h2>
       ${children}
     </div>
   </div>`;
