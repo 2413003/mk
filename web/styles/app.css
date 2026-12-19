@@ -65,6 +65,11 @@ button { cursor: pointer; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .boot { padding: 40px 16px; color: var(--ink-2); }
 
+/* ---- The door: the age question the browser-only preview asks before it opens ---- */
+.door .ask { display: grid; gap: 14px; max-width: 34rem; padding: 20px 18px; background: var(--sheet); border: 1px solid var(--rule); border-left: 3px solid var(--ink); }
+.door .ask h1 { font-size: clamp(1.75rem, 6vw, 2.5rem); letter-spacing: -0.03em; }
+.door .answers { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 4px; }
+
 /* ---- Frame: top bar, session strip, rail, content, bottom tabs ---- */
 .frame { min-height: 100%; display: grid; grid-template-rows: auto auto 1fr auto; grid-template-columns: minmax(0, 1fr); }
 .topbar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: var(--paper); border-bottom: 1px solid var(--rule); }

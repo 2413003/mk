@@ -12,8 +12,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const browser = await puppeteer.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: 'new', args: ['--no-sandbox', '--disable-gpu', '--hide-scrollbars', '--disable-component-update', '--disable-background-networking', '--disable-sync', '--no-first-run', '--disable-features=PasswordLeakDetection'] });
 const problems = [];
 
-async function openPage({ width, height, dark = false, mobile = true }) {
-  const page = await browser.newPage();
+// door: true is a first visit: its own empty storage, so the age question is unanswered. Every other page
+// arrives having answered it.
+async function openPage({ width, height, dark = false, mobile = true, door = false }) {
+  const page = await (door ? await browser.createBrowserContext() : browser).newPage();
+  if (!door) await page.evaluateOnNewDocument(() => { try { localStorage.setItem('cf:age-ok', 'true'); } catch { /* no storage */ } });
   await page.setViewport({ width, height, deviceScaleFactor: 2, isMobile: mobile, hasTouch: mobile });
   await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: dark ? 'dark' : 'light' }]);
   page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(`[console ${m.type()}] ${m.text()}`); });
@@ -36,6 +39,35 @@ const clickText = async (page, text, selector = 'button, a', exact = true) => {
 };
 
 if (scenario === 'tour') {
+  // The door: a first visit is asked its age before anything else shows, and the answer is remembered.
+  const inside = (p) => p.evaluate(() => !!document.querySelector('.frame'));
+  const first = await openPage({ width: 390, height: 844, door: true });
+  await first.goto(base, { waitUntil: 'networkidle0' });
+  await sleep(500);
+  await shot(first, 'm-door');
+  if (await inside(first)) problems.push('[door] the site showed before the age question was answered');
+  await clickText(first, 'I am under 18');
+  await sleep(300);
+  await shot(first, 'm-door-under');
+  if (await inside(first) || await first.evaluate(() => !!document.querySelector('.door button'))) problems.push('[door] an under-18 answer still left a way in');
+  await first.reload({ waitUntil: 'networkidle0' });
+  await sleep(400);
+  await clickText(first, 'I am 18 or over');
+  await sleep(500);
+  if (!(await inside(first))) problems.push('[door] the site did not open after the age was confirmed');
+  await first.reload({ waitUntil: 'networkidle0' });
+  await sleep(500);
+  if (!(await inside(first))) problems.push('[door] the answer was not remembered on the next visit');
+  await first.close();
+  for (const [name, opts] of [['m-dark-door', { width: 390, height: 844, dark: true }], ['d-door', { width: 1280, height: 860, mobile: false }]]) {
+    const p = await openPage({ ...opts, door: true });
+    await p.goto(base, { waitUntil: 'networkidle0' });
+    await sleep(400);
+    await shot(p, name);
+    if (await inside(p)) problems.push(`[door] ${name} opened without the age question`);
+    await p.close();
+  }
+
   const page = await openPage({ width: 390, height: 844 });
   await page.goto(base, { waitUntil: 'networkidle0' });
   await sleep(600);

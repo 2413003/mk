@@ -1,11 +1,12 @@
 // Start-up: pick the engine (server or in-page preview), load the player, wire live events, draw.
 
-import { html, render } from '../vendor/htm-preact.js';
+import { html, render, useState } from '../vendor/htm-preact.js';
 import config from '../config.js';
 import { fmt } from '../shared/money.js';
 import { state, set, applyMe, setBalance, bumpSession, toast } from './state.js';
 import { createHttpApi } from './api.js';
 import { App } from './shell.js';
+import { Entry, hasConfirmedAge } from './views/entry.js';
 import { mergeBoard } from './views/sports.js';
 import { settleCrashBet } from './games/crash.js';
 
@@ -36,6 +37,12 @@ function onEvent(msg) {
   }
 }
 
+// The preview has no accounts, so no age check at sign-up: it asks at the door instead (see views/entry.js).
+function Root() {
+  const [inside, setInside] = useState(() => config.mode !== 'preview' || hasConfirmedAge());
+  return inside ? html`<${App} />` : html`<${Entry} onEnter=${() => setInside(true)} />`;
+}
+
 async function start(saved) {
   const root = document.getElementById('app');
   try {
@@ -47,7 +54,7 @@ async function start(saved) {
     addEventListener('hashchange', route);
     route();
     root.textContent = '';
-    render(html`<${App} />`, root);
+    render(html`<${Root} />`, root);
     // Keep the preview's state across a new version of the page being published.
     if (api.snapshot) window.claude?.hot?.snapshot?.(() => api.snapshot());
   } catch (err) {

@@ -10,8 +10,11 @@ These hold for every change, whoever makes it.
 
 1. **Demo credits only.** No payment processing, no card, bank or crypto details, nothing that moves real money.
    `demo` stays `true`, `licence` stays `null`, and the "Demo build" notices stay on the site.
-2. **Not deployed.** This code lives on the `counterfoil` branch. It is not published, not linked from any MK
-   site, and not promoted. The `main` branch is a different project (the MK Beta website) and is never changed from here.
+2. **Published in one place only.** The code lives on the `counterfoil` branch. The browser-only preview is
+   published at https://2413003.github.io/mk/counterfoil/ by `npm run publish:site`, which replaces the
+   `counterfoil/` folder on `main` and nothing else. `main` is otherwise a different project (the MK Beta
+   website) and is never changed from here. Counterfoil is not linked from any MK site, not in a sitemap and
+   not promoted. The server is not deployed.
 3. **Original.** Nothing is copied from, or made to resemble, any real gambling operator or other company:
    no names, logos, colour schemes, layouts, artwork, wording or prize tables. Fixtures stay invented.
 4. **Player protection only gets stronger.** Never weaken pacing, limits, cooling-off periods, breaks,
@@ -49,4 +52,5 @@ priority deserves: faults first, then player protection, security, accessibility
 
 Newest first. One line per change: date and time (London), what changed, commit.
 
+- 19 Dec 2026, 18:55. Published the browser-only preview as a website at https://2413003.github.io/mk/counterfoil/ (`npm run publish:site`). The preview now asks the visitor's age before it opens, and the page asks search engines not to list it.
 - 19 Dec 2026, 14:40. First version: ten games, sportsbook, counterfoils and fairness checker, limits and breaks, cashier, operator desk, browser-only preview, 32 tests.

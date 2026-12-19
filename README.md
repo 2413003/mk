@@ -9,9 +9,17 @@ and nothing here is licensed. Real-money operation needs a licence and the licen
 
 ## Where this lives
 
-Branch `counterfoil` of `2413003/mk`. The `main` branch of that repository is a different project, the public
-MK Beta website: this code is not part of it, not published and not linked from it.
-`IMPROVEMENTS.md` holds the standing rules, the backlog and the log of changes.
+Branch `counterfoil` of `2413003/mk`. `IMPROVEMENTS.md` holds the standing rules, the backlog and the log of changes.
+
+**The website.** The browser-only preview is published at https://2413003.github.io/mk/counterfoil/. It is a
+static copy of `web/` that runs entirely in the visitor's browser: one built-in player, demo credits, nothing
+sent anywhere. It asks the visitor's age before it opens, and the page asks search engines not to list it.
+`npm run publish:site` rebuilds it from this branch. The server is not deployed anywhere.
+
+**The other project.** `main` of the same repository is the public MK Beta website, which GitHub Pages serves.
+The published copy is one folder there, `counterfoil/`, and that folder is the only thing this project changes
+on `main`. Counterfoil is not an MK service: it has no tile on the MK Beta page, is not in its sitemap and is
+not linked from any MK page.
 
 ## Run it
 
@@ -22,6 +30,7 @@ npm test             # game maths, rules, and end-to-end tests over real HTTP
 npm run check        # the tests, then a run-through of the site in a real browser
 npm run preview      # browser-only preview at http://localhost:3200 (no server, one built-in player)
 npm run build:preview  # writes the same preview as a static site to ./dist-preview
+npm run publish:site   # publishes that static site to https://2413003.github.io/mk/counterfoil/
 ```
 
 To create the operator account, set `ADMIN_EMAIL` and `ADMIN_PASSWORD` (see `.env.example`) and restart.

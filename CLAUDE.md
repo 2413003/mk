@@ -6,9 +6,14 @@ and `IMPROVEMENTS.md` for the standing rules, the backlog and the log.
 ## Where it lives
 
 - Branch `counterfoil` of `2413003/mk`. Work only on this branch.
-- `main` of the same repository is a different project: the public MK Beta website. Never change `main`,
-  never merge this branch into it, and never link this project from it. Its README does not apply here.
-- Nothing here is deployed or published.
+- `main` of the same repository is a different project: the public MK Beta website, served by GitHub Pages.
+  Its README does not apply here. Never merge this branch into it, and never link this project from it, from
+  its sitemap or from any MK page.
+- The website: the browser-only preview is published at https://2413003.github.io/mk/counterfoil/ (Galen asked
+  for this on 19 Dec 2026). It is the `counterfoil/` folder on `main`. Change that folder only by running
+  `npm run publish:site "what changed"` from this branch. Never edit anything else on `main` and never check
+  `main` out here: the script works in a throwaway worktree and stops if any other path would change.
+- Only the browser-only preview is published. The server is not deployed anywhere.
 
 ## Before every push
 
@@ -19,6 +24,9 @@ npm run check     # test suites, then a browser run-through at phone and desktop
 
 `npm run check` must end with `CHECK PASSED`. With no Chrome installed, `SKIP_BROWSER=1 npm run check`
 runs the tests alone; say so when you report.
+
+After a push that changed `web/` or `preview/`, run `npm run publish:site "what changed"` so the website
+shows it.
 
 ## Conventions
 

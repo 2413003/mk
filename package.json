@@ -8,6 +8,7 @@
     "test": "node --test test/*.test.js",
     "preview": "node tools/preview-server.js",
     "build:preview": "node tools/make-static.js",
+    "publish:site": "node tools/publish.js",
     "shots": "node tools/shots.js",
     "check": "node tools/check.js"
   },
