@@ -3,12 +3,13 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 
 import { createCore } from '../server/core.js';
 import { createApp } from '../server/app.js';
 import { commit, makeRng, crashPointE2 } from '../web/shared/fair.js';
 import { settleInstant, configFor, GAMES, CRASH } from '../web/shared/games.js';
-import { HOUR } from '../web/shared/rules.js';
+import { HOUR, MIN } from '../web/shared/rules.js';
 
 let core, server, base;
 const adminPassword = randomBytes(12).toString('hex');
@@ -352,6 +353,63 @@ test('breaks and self-exclusion block play but never block a withdrawal', async 
   await x.fail('limits.return', {}, 'STILL_EXCLUDED');
   await x.ok('cashier.withdraw', { amount: 50000 });
   assert.equal((await x.ok('auth.me')).user.balance, 0);
+});
+
+test('reminders: an account starts on the shortest interval and keeps a choice; an interval not on offer is refused', async () => {
+  const { defaultMinutes, optionsMinutes } = core.config.profile.realityCheck;
+  const longest = Math.max(...optionsMinutes);
+  assert.equal(defaultMinutes, Math.min(...optionsMinutes), 'the default is the shortest interval on offer');
+  const p = await newPlayer({ deposit: 0 });
+  const first = await p.ok('auth.me');
+  assert.equal(first.user.realityMinutes, defaultMinutes);
+  assert.equal(first.session.realityDueAt - first.session.startedAt, defaultMinutes * MIN, 'the first reminder is due one default interval after signing in');
+  for (const bad of [45, String(longest), 0, null, undefined]) await p.fail('limits.reminder', { minutes: bad }, 'BAD_REMINDER');
+  assert.equal((await p.ok('auth.me')).user.realityMinutes, defaultMinutes, 'a refused interval changes nothing');
+
+  const set = await p.ok('limits.reminder', { minutes: longest });
+  assert.equal(set.minutes, longest);
+  assert.equal(set.user.realityMinutes, longest);
+  assert.equal(set.session.realityDueAt - set.session.startedAt, longest * MIN);
+
+  // Answering a reminder times the next one from the answer, at the interval the player chose.
+  core.clock.advance(longest * MIN + 1000);
+  const due = await p.ok('auth.me');
+  assert.ok(due.now >= due.session.realityDueAt, 'the reminder is due');
+  const answered = await p.ok('limits.acknowledge');
+  assert.ok(answered.session.realityDueAt >= due.now + longest * MIN && answered.session.realityDueAt <= answered.now + longest * MIN, 'the next one is a full interval after the answer');
+
+  // The choice belongs to the account: it is there at the next sign-in.
+  await p.ok('auth.signout');
+  await p.ok('auth.signin', { email: p.email, password: p.password });
+  const back = await p.ok('auth.me');
+  assert.equal(back.user.realityMinutes, longest);
+  assert.equal(back.session.realityDueAt - back.session.startedAt, longest * MIN);
+
+  // The change is in the audit trail. The operator's own account starts on the shortest interval too.
+  const ops = client();
+  await ops.ok('auth.signin', { email: 'ops@example.test', password: adminPassword });
+  assert.equal((await ops.ok('auth.me')).user.realityMinutes, defaultMinutes);
+  const row = (await ops.ok('operator.audit')).find((r) => r.action === 'reminder.set' && r.actor === back.user.id);
+  assert.deepEqual(row?.detail, { minutes: longest });
+});
+
+test('reminders: a database from before the default moved keeps its players and puts each on the shortest interval', async () => {
+  const { defaultMinutes } = core.config.profile.realityCheck;
+  const p = await newPlayer();
+  const balance = (await p.ok('auth.me')).user.balance;
+  // Put the table back as it was: one column, filled in with the old default of 60 for every player.
+  await core.db.exec('ALTER TABLE users DROP COLUMN reminder_minutes; ALTER TABLE users ADD COLUMN reality_minutes INTEGER NOT NULL DEFAULT 60;');
+  const schema = await readFile(new URL('../server/db/schema.sql', import.meta.url), 'utf8');
+  await core.db.exec(schema); // what every start-up does
+  const columns = await core.db.query("SELECT column_name FROM information_schema.columns WHERE table_name = 'users' AND column_name IN ('reality_minutes', 'reminder_minutes')");
+  assert.deepEqual(columns.map((c) => c.column_name), ['reminder_minutes']);
+  const me = await p.ok('auth.me');
+  assert.equal(me.user.realityMinutes, defaultMinutes, 'an old default of 60 is not carried over as if it were a choice');
+  assert.equal(me.user.balance, balance, 'the player and their balance are kept');
+  // A choice made since then survives the next start-up.
+  await p.ok('limits.reminder', { minutes: 60 });
+  await core.db.exec(schema);
+  assert.equal((await p.ok('auth.me')).user.realityMinutes, 60);
 });
 
 test('operator desk: staff only, changes are audited, and the books balance', async () => {

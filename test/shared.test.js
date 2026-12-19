@@ -7,7 +7,7 @@ import {
   GAMES, E4, configFor, settleInstant, maxStakeFor, payoutOf, PLINKO_ROWS, RISKS, plinkoTable, kenoTable,
   minesMultE4, blackjackTotal, hiloChoices, crashMultiplierE2, crashDurationMs, GameError,
 } from '../web/shared/games.js';
-import { planLimitChange, confirmLimitChange, pacingWaitMs, accountBlock, ageOn, PROFILES, DAY, HOUR } from '../web/shared/rules.js';
+import { planLimitChange, confirmLimitChange, pacingWaitMs, accountBlock, ageOn, reminderMinutes, PROFILES, DAY, HOUR, MIN } from '../web/shared/rules.js';
 import { fmt, parseAmount, fmtMult } from '../web/shared/money.js';
 import { prng, createBoard, advanceBoard, quoteLeg, settleLeg, combinedPriceE3 } from '../web/shared/sportsmodel.js';
 import { verdictText, resultLine, roundLine, cardName, waitLine } from '../web/app/say.js';
@@ -210,6 +210,56 @@ test('limits: lowering is immediate, raising waits a day and needs confirming', 
   assert.equal(off.pendingAmount, -1);
   assert.equal(confirmLimitChange(off, now + 25 * HOUR).amount, null);
   assert.throws(() => planLimitChange(cur, -5, now, GB));
+});
+
+test('reminders: the default is the shortest interval on offer, and it holds until the player chooses one that is offered', () => {
+  for (const profile of Object.values(PROFILES)) {
+    const { defaultMinutes, optionsMinutes } = profile.realityCheck;
+    assert.equal(defaultMinutes, Math.min(...optionsMinutes), `${profile.code}: the default reminder interval must be the shortest one offered`);
+    for (const notAChoice of [null, undefined, 0, 45, '30', 30.5]) assert.equal(reminderMinutes(notAChoice, profile), defaultMinutes, `${profile.code}: ${JSON.stringify(notAChoice)} is not a choice`);
+    for (const offered of optionsMinutes) assert.equal(reminderMinutes(offered, profile), offered);
+  }
+  // An interval that stops being offered stops applying: the player is back on the default.
+  assert.equal(reminderMinutes(120, { realityCheck: { defaultMinutes: 15, optionsMinutes: [15, 30] } }), 15);
+});
+
+test('preview engine: reminders follow the same rule as the server, and a player stored before the default moved is put on it', async () => {
+  const { createLocalApi } = await import('../web/local/engine.js');
+  const { defaultMinutes, optionsMinutes } = GB.realityCheck;
+  const longest = Math.max(...optionsMinutes);
+  const engines = [createLocalApi()];
+  try {
+    const api = engines[0];
+    const first = await api.call('auth.me');
+    assert.equal(first.user.realityMinutes, defaultMinutes);
+    assert.equal(first.session.realityDueAt - first.session.startedAt, defaultMinutes * MIN, 'the first reminder is due one default interval into the session');
+    for (const bad of [45, String(longest), 0, null, undefined]) await assert.rejects(api.call('limits.reminder', { minutes: bad }), { code: 'BAD_REMINDER' });
+    assert.equal((await api.call('auth.me')).user.realityMinutes, defaultMinutes, 'a refused interval changes nothing');
+
+    const set = await api.call('limits.reminder', { minutes: longest });
+    assert.equal(set.minutes, longest);
+    assert.equal(set.user.realityMinutes, longest);
+    assert.equal(set.session.realityDueAt - set.session.startedAt, longest * MIN);
+    const row = (await api.call('operator.audit')).find((r) => r.action === 'reminder.set');
+    assert.deepEqual(row?.detail, { minutes: longest }, 'the change is in the audit trail');
+
+    // The choice is kept when the page is opened again.
+    engines.push(createLocalApi(api.snapshot()));
+    assert.equal((await engines[1].call('auth.me')).user.realityMinutes, longest);
+
+    // A player stored before 19 Dec 2026: an hour, filled in as the default, with nothing to say they chose it.
+    const before = api.snapshot();
+    delete before.user.reminderChoice;
+    before.user.realityMinutes = 60;
+    engines.push(createLocalApi(before));
+    const moved = await engines[2].call('auth.me');
+    assert.equal(moved.user.realityMinutes, defaultMinutes);
+    assert.equal(moved.session.realityDueAt - moved.session.startedAt, defaultMinutes * MIN);
+    assert.equal(moved.user.balance, first.user.balance, 'the rest of the stored player is kept');
+    assert.equal('realityMinutes' in engines[2].snapshot().user, false, 'the old field is not stored again');
+  } finally {
+    for (const engine of engines) engine.stop();
+  }
 });
 
 test('pacing, age and account blocks', () => {

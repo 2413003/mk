@@ -264,6 +264,41 @@ if (scenario === 'flows') {
   await page.reload({ waitUntil: 'networkidle0' });
   await sleep(500);
 
+  // Reminders. A new player is on the shortest interval on offer, and the page says what it is. A choice
+  // applies at once and is kept when the page is opened again. A player stored before the default moved,
+  // with an hour and nothing to say they chose it, is put on the shortest.
+  const remind = (ok, what) => { if (!ok) problems.push(`[reminders] ${what}`); };
+  const gap = () => page.evaluate(() => [...document.querySelectorAll('[aria-label="Reminder interval"] button[aria-pressed="true"]')].map((b) => b.textContent.trim()).join(' and ') || 'nothing');
+  const dueAfter = () => page.evaluate(async () => {
+    const { state } = await import(new URL('app/state.js', document.baseURI).href);
+    return Math.round((state.session.realityDueAt - state.session.startedAt) / 60000);
+  });
+  await goto(page, 'limits');
+  await sleep(500);
+  remind(await gap() === '15 min' && await dueAfter() === 15, `a new player should be on 15 min, the shortest: the page showed ${await gap()}, and the first reminder was due after ${await dueAfter()} minutes`);
+  remind(await page.evaluate(() => document.body.textContent.includes('A reminder comes every 15 minutes unless you choose another interval.')), 'the page should say how often a reminder comes unless the player chooses another interval');
+  await clickText(page, '1 h', '[aria-label="Reminder interval"] button');
+  await sleep(600);
+  remind(await gap() === '1 h' && await dueAfter() === 60, `choosing 1 h should apply at once: the page showed ${await gap()}, due after ${await dueAfter()} minutes`);
+  remind(await page.evaluate(() => document.querySelector('.toasts').textContent.includes('A reminder will come every hour.')), 'choosing an interval should be confirmed in a message');
+  await page.evaluate(() => document.querySelector('[aria-label="Reminder interval"]').scrollIntoView({ block: 'center' }));
+  await shot(page, 'f-reminder-interval');
+  await page.reload({ waitUntil: 'networkidle0' });
+  await sleep(600);
+  remind(await gap() === '1 h' && await dueAfter() === 60, `a choice should be kept when the page is opened again: it showed ${await gap()}, due after ${await dueAfter()} minutes`);
+  await page.evaluate(() => {
+    const stored = JSON.parse(localStorage.getItem('cf:preview:v1'));
+    delete stored.user.reminderChoice;
+    stored.user.realityMinutes = 60;
+    localStorage.setItem('cf:preview:v1', JSON.stringify(stored));
+  });
+  await page.reload({ waitUntil: 'networkidle0' });
+  await sleep(600);
+  remind(await gap() === '15 min' && await dueAfter() === 15, `a player stored with the old default of an hour should be put on 15 min: the page showed ${await gap()}, due after ${await dueAfter()} minutes`);
+  await page.evaluate(() => { try { localStorage.clear(); } catch {} });
+  await page.reload({ waitUntil: 'networkidle0' });
+  await sleep(500);
+
   await goto(page, 'dice');
   await clickText(page, 'Roll');
   await sleep(1400);

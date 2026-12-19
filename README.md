@@ -51,8 +51,8 @@ accepting a moved price, and settlement at full time. Fixtures come from a simul
 the result. The Fairness page re-checks any bet in the player's own browser.
 
 **Safer gambling.** Deposit and loss limits (lowering is immediate; raising waits 24 hours and needs
-confirming), a limit prompt before the first deposit, timed reminders, breaks, self-exclusion,
-an always-visible session clock and net position, and signposting to support.
+confirming), a limit prompt before the first deposit, timed reminders that begin at the shortest interval
+on offer, breaks, self-exclusion, an always-visible session clock and net position, and signposting to support.
 
 **Keyboard and screen readers.** Each result is read out once through one live region in the frame: what happened,
 what came back, and the session's net position (`say` in `web/app/state.js`, wording in `web/app/say.js`).
@@ -130,6 +130,7 @@ the Gambling Commission's rules at the time of writing:
 | Age and identity confirmed before deposit or play | `assertCanPlay()` in `services/money.js` |
 | Limit prompt before the first deposit; decreases immediate; increases after 24 hours and confirmed | `services/money.js`, `planLimitChange()` in `rules.js` |
 | Timed reminders, breaks up to six weeks, self-exclusion from six months | `services/money.js` |
+| The default reminder interval is the shortest one on offer, and applies until the player chooses another | `reminderMinutes()` in `rules.js`. An account holds only the player's own choice (`reminder_minutes`, empty until made), so a default is never stored and cannot go stale |
 | A reminder stays on screen until the player answers it | `RealityCheck` in `web/app/views/account.js`; `Dialog` in `web/app/ui.js` switches off the page behind it. The server does not yet refuse a stake while a reminder waits: see the backlog |
 | Withdrawals always open; no cancelling a withdrawal back into play | `cashier.withdraw()` |
 | Net deposits over the review threshold flag the account | `cashier.deposit()` |

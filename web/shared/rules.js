@@ -39,7 +39,9 @@ export const PROFILES = {
       promptBeforeFirstDeposit: true,   // the player sets a limit, or says they do not want one, first
       increaseCoolingOffMs: 24 * HOUR,  // lowering a limit is immediate; raising or removing waits a day
     },
-    realityCheck: { defaultMinutes: 60, optionsMinutes: [15, 30, 60, 120] },
+    // Reminders. A player who has not chosen an interval gets the default, and the default is the
+    // shortest interval on offer. See reminderMinutes() below.
+    realityCheck: { defaultMinutes: 15, optionsMinutes: [15, 30, 60, 120] },
     timeOut: { optionsHours: [24, 72, 168, 336, 720, 1008] }, // up to six weeks
     selfExclusion: { optionsMonths: [6, 12, 24, 60], returnCoolingOffMs: 24 * HOUR },
     reverseWithdrawals: false,
@@ -92,6 +94,15 @@ export function confirmLimitChange(current, now) {
   if (!current || current.pendingAmount == null) throw new RuleError('NO_PENDING', 'There is no limit change waiting.');
   if (now < current.pendingAt) throw new RuleError('COOLING_OFF', 'That change is still in its 24-hour cooling-off period.', { readyAt: current.pendingAt });
   return { amount: current.pendingAmount === -1 ? null : current.pendingAmount, pendingAmount: null, pendingAt: null, applies: 'now' };
+}
+
+// The reminder interval that applies to a player, in minutes. It is the one they chose for themselves,
+// for as long as that interval is still on offer, and the profile's default until then. `choice` is null
+// until the player chooses. The default is looked up here every time and is never stored against the
+// player, so a default nobody chose cannot outlast a change to it.
+export function reminderMinutes(choice, profile) {
+  const { defaultMinutes, optionsMinutes } = profile.realityCheck;
+  return optionsMinutes.includes(choice) ? choice : defaultMinutes;
 }
 
 export function pacingWaitMs(lastCycleAt, now, profile) {

@@ -49,7 +49,7 @@ export function mapUser(r) {
     excludedUntil: r.excluded_until,
     returnRequestedAt: r.return_requested_at,
     limitPromptDone: !!r.limit_prompt_done,
-    realityMinutes: r.reality_minutes,
+    reminderChoice: r.reminder_minutes ?? null, // null until the player chooses: see reminderMinutes() in rules.js
     marketing: parseJson(r.marketing, {}),
     flags: parseJson(r.flags, []),
     balance: r.balance,

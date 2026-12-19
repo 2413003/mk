@@ -5,7 +5,7 @@
 
 import { makeRng, commit, randomHex, buildChain, crashPointE2 } from '../shared/fair.js';
 import { GAMES, GAME_ORDER, CRASH, configFor, settleInstant, checkStake, roundPayout, payoutOf, crashMultiplierE2, crashDurationMs, gameMeta, GameError } from '../shared/games.js';
-import { profileFor, PERIOD_MS, planLimitChange, confirmLimitChange, pacingWaitMs, accountBlock, HOUR, DAY, RuleError } from '../shared/rules.js';
+import { profileFor, PERIOD_MS, planLimitChange, confirmLimitChange, pacingWaitMs, accountBlock, reminderMinutes, HOUR, DAY, RuleError } from '../shared/rules.js';
 import { DEMO_CURRENCY, fmt } from '../shared/money.js';
 import { prng, createBoard, advanceBoard, publicEvent, quoteLeg, settleLeg, combinedPriceE3, potentialReturn, scoreLine, SLIP_RULES, SPORTS } from '../shared/sportsmodel.js';
 import { ApiError } from '../app/api.js';
@@ -27,7 +27,7 @@ function freshState() {
     v: 1,
     user: {
       id: 'u_preview', email: 'preview@counterfoil.example', displayName: 'Preview player', role: 'admin', kycStatus: 'verified', status: 'active',
-      timeoutUntil: null, excludedUntil: null, returnRequestedAt: null, limitPromptDone: true, realityMinutes: 60, marketing: {}, flags: [],
+      timeoutUntil: null, excludedUntil: null, returnRequestedAt: null, limitPromptDone: true, reminderChoice: null, marketing: {}, flags: [],
       balance: 50000, lastCycleAt: 0, createdAt: t,
     },
     posted: 50000,
@@ -52,7 +52,11 @@ function restore(saved) {
     try { const raw = localStorage.getItem(KEY); data = raw ? JSON.parse(raw) : null; } catch { data = null; }
   }
   if (!data || data.v !== 1 || !data.user || !data.seed) return freshState();
-  return { ...freshState(), ...data };
+  // A player stored before 19 Dec 2026 carries `realityMinutes`, filled in with the default of the day
+  // (60), so a choice could not be told from a default. It is not carried over: the player is on the
+  // profile's default, the shortest interval on offer, until they choose. The server's schema does the same.
+  const { realityMinutes, ...user } = data.user;
+  return { ...freshState(), ...data, user: { reminderChoice: null, ...user } };
 }
 
 export function createLocalApi(saved) {
@@ -60,7 +64,8 @@ export function createLocalApi(saved) {
   const profile = structuredClone(profileFor('GB'));
   const listeners = new Set();
   const emit = (msg) => { for (const l of [...listeners]) l(clone(msg)); };
-  const session = { startedAt: Date.now(), staked: 0, returned: 0, realityAt: Date.now() };
+  const openedAt = Date.now();
+  const session = { startedAt: openedAt, staked: 0, returned: 0, realityAt: openedAt }; // the first reminder is timed from the start of the session
   const cfgOf = (id) => configFor(id, S.overrides);
   const now = () => Date.now();
 
@@ -131,12 +136,12 @@ export function createLocalApi(saved) {
     const u = S.user;
     return {
       id: u.id, email: u.email, displayName: u.displayName, role: u.role, kycStatus: u.kycStatus, balance: u.balance, limitPromptDone: u.limitPromptDone,
-      realityMinutes: u.realityMinutes, marketing: u.marketing, lastCycleAt: u.lastCycleAt, block: accountBlock(u, now(), profile), createdAt: u.createdAt,
+      realityMinutes: reminderMinutes(u.reminderChoice, profile), marketing: u.marketing, lastCycleAt: u.lastCycleAt, block: accountBlock(u, now(), profile), createdAt: u.createdAt,
     };
   };
   const me = () => ({
     user: publicUser(),
-    session: { startedAt: session.startedAt, staked: session.staked, returned: session.returned, net: session.returned - session.staked, realityDueAt: session.realityAt + S.user.realityMinutes * 60000 },
+    session: { startedAt: session.startedAt, staked: session.staked, returned: session.returned, net: session.returned - session.staked, realityDueAt: session.realityAt + reminderMinutes(S.user.reminderChoice, profile) * 60000 },
     now: now(),
   });
   const config = () => ({
@@ -327,7 +332,8 @@ export function createLocalApi(saved) {
     },
     'limits.reminder': ({ minutes }) => {
       if (!profile.realityCheck.optionsMinutes.includes(minutes)) fail('BAD_REMINDER', 'Choose one of the reminder intervals offered.');
-      S.user.realityMinutes = minutes;
+      S.user.reminderChoice = minutes;
+      audit('reminder.set', { minutes });
       return { minutes, ...me() };
     },
     'limits.acknowledge': () => { session.realityAt = now(); return me(); },

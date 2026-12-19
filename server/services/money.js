@@ -175,9 +175,13 @@ export function createLimits({ db, clock, config, audit }) {
     return { readyAt: (user.returnRequestedAt || now) + profile.selfExclusion.returnCoolingOffMs };
   }
 
-  async function setRealityCheck(userId, { minutes }) {
+  // The player's own choice of reminder interval. Until they make one, the profile's default applies:
+  // see reminderMinutes() in rules.js. The change goes in the audit trail, like a break or a limit.
+  async function setRealityCheck(userId, input, ctx) {
+    const minutes = input?.minutes;
     if (!profile.realityCheck.optionsMinutes.includes(minutes)) throw new AppError('BAD_REMINDER', 'Choose one of the reminder intervals offered.');
-    await db.query('UPDATE users SET reality_minutes = $2 WHERE id = $1', [userId, minutes]);
+    await db.query('UPDATE users SET reminder_minutes = $2 WHERE id = $1', [userId, minutes]);
+    await audit(userId, 'reminder.set', userId, { minutes }, ctx?.ip);
     return { minutes };
   }
 

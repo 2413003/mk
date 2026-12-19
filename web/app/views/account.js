@@ -280,6 +280,7 @@ export function Limits() {
   };
   const hoursText = (h) => (h < 48 ? `${h} hours` : h % 168 === 0 ? `${h / 168} ${h === 168 ? 'week' : 'weeks'}` : `${h / 24} days`);
   const monthsText = (m) => (m % 12 === 0 ? `${m / 12} ${m === 12 ? 'year' : 'years'}` : `${m} months`);
+  const gapText = (m) => (m < 60 ? `${m} minutes` : m === 60 ? 'hour' : `${m / 60} hours`);
   const block = user.block;
   const support = profile.support;
 
@@ -297,7 +298,8 @@ export function Limits() {
     <section class="section">
       <h2>Reminders</h2>
       <p class="muted small">A pause that shows how long you have played and where you stand. It stays up until you answer it.</p>
-      <${Seg} label="Reminder interval" value=${user.realityMinutes} onChange=${(minutes) => act('limits.reminder', { minutes })} options=${profile.realityCheck.optionsMinutes.map((m) => [m, m < 60 ? `${m} min` : `${m / 60} h`])} />
+      <${Seg} label="Reminder interval" value=${user.realityMinutes} onChange=${(minutes) => act('limits.reminder', { minutes }, () => toast(`A reminder will come every ${gapText(minutes)}.`))} options=${profile.realityCheck.optionsMinutes.map((m) => [m, m < 60 ? `${m} min` : `${m / 60} h`])} />
+      <p class="muted small">A reminder comes every ${gapText(profile.realityCheck.defaultMinutes)} unless you choose another interval. Your choice is kept for later visits. Each reminder is timed from the start of your session, or from your answer to the one before.</p>
     </section>
 
     <section class="section">

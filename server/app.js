@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { publicConfig } from './config.js';
 import { AppError } from './lib/util.js';
 import { GameError } from '../web/shared/games.js';
-import { RuleError } from '../web/shared/rules.js';
+import { RuleError, reminderMinutes } from '../web/shared/rules.js';
 
 const webDir = fileURLToPath(new URL('../web', import.meta.url));
 const COOKIE = 'cf_sid';
@@ -75,7 +75,7 @@ export function createApp(core) {
     const s = ctx.session;
     return {
       startedAt: s.startedAt, staked: s.staked, returned: s.returned, net: s.returned - s.staked,
-      realityDueAt: s.realityAt + ctx.user.realityMinutes * 60000,
+      realityDueAt: s.realityAt + reminderMinutes(ctx.user.reminderChoice, config.profile) * 60000,
     };
   };
 
@@ -130,7 +130,7 @@ export function createApp(core) {
     'limits.break': player(async (ctx, body) => ({ ...(await limits.takeBreak(ctx.user.id, body, ctx)), ...(await me(ctx)) })),
     'limits.exclude': player(async (ctx, body) => { const out = await limits.selfExclude(ctx.user.id, body, ctx); ctx.clearSession(); return out; }),
     'limits.return': player(async (ctx) => ({ ...(await limits.requestReturn(ctx.user.id, ctx)), ...(await me(ctx)) })),
-    'limits.reminder': player(async (ctx, body) => ({ ...(await limits.setRealityCheck(ctx.user.id, body)), ...(await me(ctx)) })),
+    'limits.reminder': player(async (ctx, body) => ({ ...(await limits.setRealityCheck(ctx.user.id, body, ctx)), ...(await me(ctx)) })),
     'limits.acknowledge': player(async (ctx) => { await limits.ackRealityCheck(ctx.session.id); return me(ctx); }),
     'limits.marketing': player(async (ctx, body) => ({ marketing: await limits.setMarketing(ctx.user.id, body?.prefs, ctx) })),
 

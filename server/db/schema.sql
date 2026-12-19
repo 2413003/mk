@@ -15,13 +15,18 @@ CREATE TABLE IF NOT EXISTS users (
   excluded_until      BIGINT,
   return_requested_at BIGINT,
   limit_prompt_done   INTEGER NOT NULL DEFAULT 0,
-  reality_minutes     INTEGER NOT NULL DEFAULT 60,
+  reminder_minutes    INTEGER,                             -- the reminder interval the player chose; NULL until they choose, and the profile's default applies
   marketing           TEXT NOT NULL DEFAULT '{}',
   flags               TEXT NOT NULL DEFAULT '[]',
   balance             BIGINT NOT NULL DEFAULT 0 CHECK (balance >= 0),
   last_cycle_at       BIGINT NOT NULL DEFAULT 0,
   created_at          BIGINT NOT NULL
 );
+-- A database made before 19 Dec 2026 kept the interval in reality_minutes, filled in for every player
+-- with the default of the day (60), so a choice could not be told from a default. Nobody's old interval
+-- is carried over: each player is on the profile's default, the shortest on offer, until they choose.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS reminder_minutes INTEGER;
+ALTER TABLE users DROP COLUMN IF EXISTS reality_minutes;
 
 CREATE TABLE IF NOT EXISTS sessions (
   id          TEXT PRIMARY KEY,           -- SHA-256 of the cookie token; the token itself is never stored

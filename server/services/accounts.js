@@ -3,7 +3,7 @@
 import { scrypt, randomBytes, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { sha256Hex, randomHex } from '../../web/shared/fair.js';
-import { ageOn, validEmail, accountBlock } from '../../web/shared/rules.js';
+import { ageOn, validEmail, accountBlock, reminderMinutes } from '../../web/shared/rules.js';
 import { AppError, newId, mapUser, lockUser } from '../lib/util.js';
 
 const scryptAsync = promisify(scrypt);
@@ -77,8 +77,8 @@ export function createAccounts({ db, clock, config, providers, audit, fair }) {
     const passHash = await hashPassword(password);
     await db.tx(async (q) => {
       await q(
-        'INSERT INTO users (id, email, pass_hash, display_name, dob, country, reality_minutes, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
-        [id, email, passHash, displayName, dob, country, profile.realityCheck.defaultMinutes, clock.now()],
+        'INSERT INTO users (id, email, pass_hash, display_name, dob, country, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7)',
+        [id, email, passHash, displayName, dob, country, clock.now()],
       );
       await fair.create(q, id);
     });
@@ -165,7 +165,7 @@ export function createAccounts({ db, clock, config, providers, audit, fair }) {
       kycStatus: user.kycStatus,
       balance: user.balance,
       limitPromptDone: user.limitPromptDone,
-      realityMinutes: user.realityMinutes,
+      realityMinutes: reminderMinutes(user.reminderChoice, profile), // the interval in force: their choice, or the default
       marketing: user.marketing,
       lastCycleAt: user.lastCycleAt,
       block,
