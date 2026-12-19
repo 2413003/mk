@@ -4,7 +4,7 @@ import { html, useState, useRef, useEffect } from '../../vendor/htm-preact.js';
 import { GAMES, E4, maxStakeFor, kenoTable, wheelTable, KENO_NUMBERS, KENO_MAX_PICKS, WHEEL_SEGMENTS, payoutOf } from '../../shared/games.js';
 import { fmt, fmtMult, fmtPct } from '../../shared/money.js';
 import { useRemembered } from '../state.js';
-import { Field, Seg, PaceButton, Verdict, off } from '../ui.js';
+import { Field, Seg, PaceButton, Verdict, KeyHint, off, useGridKeys } from '../ui.js';
 import { useCasino, GamePage, StakeField, useFrames, reducedMotion } from './shell.js';
 
 const RISK_OPTIONS = [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']];
@@ -115,6 +115,7 @@ export function Keno() {
   const [bet, setBet] = useState(null);
   const timer = useRef(0);
   useEffect(() => () => clearTimeout(timer.current), []);
+  const grid = useGridKeys();
   const G = GAMES.keno;
   const table = picks.length ? kenoTable(picks.length, c.cfg.edgeBp) : [];
   const p = { picks };
@@ -150,12 +151,13 @@ export function Keno() {
   }
 
   const stage = html`<div class="stage">
-    <div class="keno" role="group" aria-label="Numbers 1 to 40">
+    <div class="keno" role="group" aria-label="Numbers 1 to 40" aria-describedby="keno-keys" ...${grid.keys}>
       ${Array.from({ length: KENO_NUMBERS }, (_, i) => i + 1).map((n) => {
         const picked = picks.includes(n), out = drawn.includes(n);
-        return html`<button type="button" key=${n} aria-pressed=${String(picked)} class=${picked && out ? 'hit' : out ? 'drawn' : ''} onClick=${() => toggle(n)}>${n}</button>`;
+        return html`<button type="button" key=${n} tabindex=${grid.tab(n - 1)} aria-pressed=${String(picked)} class=${picked && out ? 'hit' : out ? 'drawn' : ''} onClick=${() => toggle(n)}>${n}</button>`;
       })}
     </div>
+    <${KeyHint} id="keno-keys">Arrow keys move between numbers. Enter or Space picks one, or drops it.<//>
     <div class="prizes" aria-label="Prize table">
       ${table.map((m, h) => (m ? html`<span key=${h} class=${bet && h === hits ? 'on' : ''}>${h} ${h === 1 ? 'hit pays' : 'hits pay'} ${fmtMult(m)}</span>` : null))}
     </div>

@@ -38,6 +38,35 @@ const clickText = async (page, text, selector = 'button, a', exact = true) => {
   return ok;
 };
 
+// Keyboard helpers. The name a screen reader would give the control that has focus; a key press, with
+// Control or Shift held when written 'Control+End'; and a walk through a grid of buttons, which checks
+// after each key that focus is where the layout on screen says it should be.
+const focusName = (page) => page.evaluate(() => { const e = document.activeElement; return e && e !== document.body ? (e.getAttribute('aria-label') || e.textContent.trim()) : 'nothing'; });
+const press = async (page, key) => {
+  const [held, name] = key.includes('+') ? key.split('+') : [null, key];
+  if (held) await page.keyboard.down(held);
+  await page.keyboard.press(name);
+  if (held) await page.keyboard.up(held);
+};
+async function walkGrid(page, where, steps) {
+  for (const [key, want] of steps) {
+    await press(page, key);
+    const got = await focusName(page);
+    if (!want.test(got)) problems.push(`[keyboard] ${where}: after ${key}, focus should be on ${want}, was on "${got}"`);
+    // The cell that has focus is the grid's one tab stop, so Tab away and back returns to it.
+    else if (!(await page.evaluate(() => document.activeElement.getAttribute('tabindex') === '0'))) problems.push(`[keyboard] ${where}: after ${key}, "${got}" has focus but is not the grid's tab stop`);
+  }
+}
+const tabStops = (page, grid) => page.evaluate((sel) => document.querySelectorAll(`${sel} button[tabindex="0"]`).length, grid);
+const focusInside = (page, grid) => page.evaluate((sel) => !!document.activeElement?.closest(sel), grid);
+// Is the control that has focus fully in view, clear of the top bar and of the tabs along the bottom of a phone?
+const focusClearOfBars = (page) => page.evaluate(() => {
+  const box = document.activeElement.getBoundingClientRect();
+  const tabs = document.querySelector('.tabs');
+  const floor = tabs && getComputedStyle(tabs).display !== 'none' ? tabs.getBoundingClientRect().top : innerHeight;
+  return box.top >= document.querySelector('.topbar').getBoundingClientRect().bottom && box.bottom <= floor;
+});
+
 if (scenario === 'tour') {
   // The door: a first visit is asked its age before anything else shows, and the answer is remembered.
   const inside = (p) => p.evaluate(() => !!document.querySelector('.frame'));
@@ -145,6 +174,12 @@ if (scenario === 'tour') {
   await dark.goto(base, { waitUntil: 'networkidle0' });
   await sleep(600);
   await shot(dark, 'm-dark-home', true);
+  // The dark theme under the keyboard: the focus ring on a picked number, and the line saying which keys work.
+  await goto(dark, 'keno');
+  await dark.evaluate(() => document.querySelector('.keno button[tabindex="0"]')?.focus());
+  await walkGrid(dark, 'keno in the dark theme', [['ArrowDown', /^9$/], ['ArrowRight', /^10$/], ['ArrowDown', /^18$/]]);
+  if (await dark.evaluate(() => getComputedStyle(document.querySelector('#keno-keys')).display === 'none')) problems.push('[keyboard] keno in the dark theme: the line saying which keys work should show while the numbers have keyboard focus');
+  await shot(dark, 'm-dark-keys-keno');
   await goto(dark, 'hilo');
   await clickText(dark, 'Deal');
   await sleep(600);
@@ -160,6 +195,14 @@ if (scenario === 'tour') {
     await sleep(900);
     await shot(desk, `d-${name}`);
   }
+  // On a desk the roulette numbers are twelve across with the six even-money bets in one row, and the arrow keys follow that.
+  await goto(desk, 'roulette');
+  await sleep(500);
+  await desk.evaluate(() => document.querySelector('.felt button[tabindex="0"]')?.focus());
+  if (!/^0 green$/.test(await focusName(desk))) problems.push(`[keyboard] roulette at desk width: the table's tab stop should start on the zero, was "${await focusName(desk)}"`);
+  await walkGrid(desk, 'roulette at desk width', [['ArrowDown', /^6 /], ['ArrowDown', /^18 /], ['ArrowDown', /^30 /], ['ArrowDown', /^13 to 24$/], ['ArrowDown', /^2, 5, 8 to 35$/], ['ArrowDown', /^Red$/], ['ArrowDown', /^Red$/], ['ArrowRight', /^Black$/], ['End', /^19 to 36$/], ['Home', /^1 to 18$/], ['ArrowUp', /^1, 4, 7 to 34$/], ['ArrowUp', /^1 to 12$/], ['ArrowUp', /^26 /]]);
+  await shot(desk, 'd-keys-roulette');
+  if (await desk.evaluate(() => document.querySelectorAll('.felt .chip').length)) problems.push('[keyboard] roulette at desk width: moving with the arrow keys put a chip down');
   await desk.close();
 }
 
@@ -291,11 +334,28 @@ if (scenario === 'flows') {
   await sleep(800);
   expect((await at()) === 'tile:', `mines: focus should move to the first tile when a round starts, was on ${await at()}`);
   expect(/^\d+ mines? (is|are) hidden under 25 tiles\. Turn a tile to begin\.$/.test(await said()), `mines: the start was not read out: "${await said()}"`);
+  // The tiles are one tab stop. The arrow keys, Home and End move around the five-by-five grid and turn nothing.
+  expect(await tabStops(page, '.minefield') === 1, `mines: the tiles should be one tab stop, found ${await tabStops(page, '.minefield')}`);
+  await walkGrid(page, 'mines', [['ArrowRight', /^Tile 2,/], ['ArrowDown', /^Tile 7,/], ['End', /^Tile 10,/], ['ArrowRight', /^Tile 11,/], ['ArrowLeft', /^Tile 10,/], ['Home', /^Tile 6,/], ['Control+End', /^Tile 25,/], ['ArrowDown', /^Tile 25,/], ['ArrowUp', /^Tile 20,/], ['Control+Home', /^Tile 1,/], ['ArrowUp', /^Tile 1,/]]);
+  // An arrow key held down keeps moving, and still turns nothing.
+  await page.keyboard.down('ArrowRight');
+  for (let i = 0; i < 5; i++) await page.keyboard.down('ArrowRight');
+  await page.keyboard.up('ArrowRight');
+  expect(/^Tile 7,/.test(await focusName(page)), `mines: holding the right arrow for six moves should reach tile 7, reached "${await focusName(page)}"`);
+  expect(await page.evaluate(() => document.querySelectorAll('.minefield .safe, .minefield .mine').length) === 0, 'mines: moving with the arrow keys turned a tile');
+  expect(await tabStops(page, '.minefield') === 1, `mines: after moving, the tiles should still be one tab stop, found ${await tabStops(page, '.minefield')}`);
+  expect(await page.evaluate(() => getComputedStyle(document.querySelector('#mines-keys')).display !== 'none'), 'mines: the line saying which keys work should show while the tiles have keyboard focus');
+  await shot(page, 'f-keys-mines-move');
+  await press(page, 'Control+Home');
   await page.keyboard.press('Enter');
   await sleep(800);
   await shot(page, 'f-keys-mines');
   if (/^Tile 1 is safe\. Worth [\d.,]+ now\.$/.test(await said())) {
     expect((await at()) === 'tile:●', `mines: a turned tile should keep focus, focus was on ${await at()}`);
+    await page.keyboard.press('Tab');
+    expect(!(await focusInside(page, '.minefield')), `mines: Tab should leave the tiles, focus was on "${await focusName(page)}"`);
+    await press(page, 'Shift+Tab');
+    expect(/^Tile 1, safe$/.test(await focusName(page)), `mines: Shift+Tab should come back to the tile last used, came to "${await focusName(page)}"`);
     await focusButton('Take');
     await page.keyboard.press('Enter');
     await sleep(800);
@@ -304,6 +364,58 @@ if (scenario === 'flows') {
     expect(/^Tile 1 was a mine\. No return on this one\. Session net /.test(await said()), `mines: the first tile was not read out: "${await said()}"`);
   }
   expect(/:Start a round$/.test(await at()), `mines: focus should be on Start a round once the round is over, was on ${await at()}`);
+
+  // Keno: the forty numbers are one tab stop, eight across. Moving picks nothing; Space or Enter does.
+  await goto(page, 'keno');
+  await sleep(600);
+  const picked = () => page.evaluate(() => [...document.querySelectorAll('.keno button[aria-pressed="true"]')].map((b) => b.textContent.trim()).join(' '));
+  const picksBefore = await picked();
+  expect(await page.evaluate(() => getComputedStyle(document.querySelector('#keno-keys')).display === 'none'), 'keno: the line saying which keys work should stay hidden until the numbers have keyboard focus');
+  await page.focus('.purse');
+  await page.keyboard.press('Tab');
+  expect(/^1$/.test(await focusName(page)) && await focusInside(page, '.keno'), `keno: Tab from the top bar should land on number 1, landed on "${await focusName(page)}"`);
+  await walkGrid(page, 'keno', [['ArrowRight', /^2$/], ['ArrowRight', /^3$/], ['ArrowDown', /^11$/], ['ArrowDown', /^19$/]]);
+  await shot(page, 'f-keys-keno');
+  await walkGrid(page, 'keno', [['End', /^24$/], ['ArrowRight', /^25$/], ['Home', /^25$/], ['ArrowLeft', /^24$/], ['Control+End', /^40$/], ['ArrowRight', /^40$/], ['ArrowDown', /^40$/], ['ArrowUp', /^32$/], ['Control+Home', /^1$/], ['ArrowLeft', /^1$/]]);
+  expect(await picked() === picksBefore, `keno: moving with the arrow keys changed the picks from "${picksBefore}" to "${await picked()}"`);
+  expect(await tabStops(page, '.keno') === 1, `keno: the numbers should be one tab stop, found ${await tabStops(page, '.keno')}`);
+  await page.keyboard.press('Space');
+  await sleep(200);
+  expect(await picked() === `1 ${picksBefore}`, `keno: Space should pick the number that has focus, picks were "${await picked()}"`);
+  expect(/^1$/.test(await focusName(page)), `keno: a number should keep focus when it is picked, focus was on "${await focusName(page)}"`);
+  // Holding Enter is still one press: the number is dropped once, not picked and dropped over and over.
+  await page.keyboard.down('Enter');
+  for (let i = 0; i < 4; i++) await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  await sleep(200);
+  expect(await picked() === picksBefore, `keno: holding Enter should drop the number once, picks were "${await picked()}"`);
+  await page.keyboard.press('Tab');
+  expect(!(await focusInside(page, '.keno')), `keno: Tab should leave the numbers, focus was on "${await focusName(page)}"`);
+  await press(page, 'Shift+Tab');
+  expect(/^1$/.test(await focusName(page)), `keno: Shift+Tab should come back to the number last used, came to "${await focusName(page)}"`);
+
+  // Roulette: the whole table is one tab stop. On a phone the numbers are six across, with the dozens and
+  // columns under two numbers each and the six even-money bets in two rows of three. Moving stakes nothing.
+  await goto(page, 'roulette');
+  await sleep(600);
+  await page.focus('.purse');
+  await page.keyboard.press('Tab');
+  expect(/^0 green$/.test(await focusName(page)), `roulette: Tab from the top bar should land on the zero, landed on "${await focusName(page)}"`);
+  expect(await focusClearOfBars(page), 'roulette: the zero took focus but is hidden behind a bar');
+  await walkGrid(page, 'roulette', [['ArrowDown', /^3 /], ['ArrowDown', /^9 /], ['ArrowRight', /^10 /], ['End', /^12 /], ['ArrowRight', /^13 /], ['Control+End', /^19 to 36$/]]);
+  expect(await focusClearOfBars(page), 'roulette: the last cell took focus but is hidden behind a bar');
+  await walkGrid(page, 'roulette', [['ArrowDown', /^19 to 36$/], ['ArrowUp', /^Red$/], ['ArrowUp', /^3, 6, 9 to 36$/], ['ArrowUp', /^25 to 36$/], ['ArrowUp', /^35 /], ['Control+Home', /^0 green$/]]);
+  expect(await focusClearOfBars(page), 'roulette: back on the zero, it is hidden behind a bar');
+  await walkGrid(page, 'roulette', [['Control+End', /^19 to 36$/], ['ArrowUp', /^Red$/], ['ArrowUp', /^3, 6, 9 to 36$/], ['ArrowUp', /^25 to 36$/], ['ArrowUp', /^35 /]]);
+  const chips = () => page.evaluate(() => document.querySelectorAll('.felt .chip').length);
+  expect(await chips() === 0, 'roulette: moving with the arrow keys put a chip down');
+  expect(await tabStops(page, '.felt') === 1, `roulette: the table should be one tab stop, found ${await tabStops(page, '.felt')}`);
+  await page.keyboard.press('Enter');
+  await sleep(200);
+  expect(await chips() === 1, `roulette: Enter should put one chip on the cell that has focus, found ${await chips()}`);
+  expect(/^35 (red|black), 1\.00 on it$/.test(await focusName(page)), `roulette: the cell should keep focus and say what is on it, focus was on "${await focusName(page)}"`);
+  expect(/^1\.00 on 35 (red|black)\. 1\.00 on the table\.$/.test(await said()), `roulette: the chip was not read out: "${await said()}"`);
+  await shot(page, 'f-keys-roulette');
 
   await goto(page, 'limits');
   await sleep(600);

@@ -1,10 +1,11 @@
 // Shared interface pieces.
 
-import { html, useEffect, useRef } from '../vendor/htm-preact.js';
+import { html, useEffect, useRef, useState } from '../vendor/htm-preact.js';
 import { fmt, fmtMult, fmtOdds } from '../shared/money.js';
 import { gameMeta, cardLabel } from '../shared/games.js';
 import { state, set, now, say, useTick, useStore, go } from './state.js';
 import { describeBet, verdictText, cardName, waitLine } from './say.js';
+import { nextCell } from './grid.js';
 
 export { describeBet };
 
@@ -35,6 +36,34 @@ export const off = (when, onClick) => ({ 'aria-disabled': when ? 'true' : undefi
 // with a key never starts the next game, makes a second move or stacks another chip. Steppers only set
 // a number, so they may repeat.
 export const onePress = (e) => { if (e.repeat && (e.key === 'Enter' || e.key === ' ') && e.target.closest?.('button') && !e.target.closest('.stepper')) e.preventDefault(); };
+
+// One tab stop for a grid of buttons: the Mines tiles, the Keno numbers, the roulette table. Tab reaches
+// the cell last used and Tab again leaves the grid; the arrow keys, Home and End move between cells,
+// following the grid as it is drawn at this width (nextCell). Moving only moves: nothing is turned,
+// picked or staked until Enter or Space is pressed, and each of those is one press (onePress).
+// Spread `keys` on the element around the buttons and give each button tabindex=${tab(i)}, where i is
+// its place among the grid's buttons in page order.
+export function useGridKeys() {
+  const [at, setAt] = useState(0);
+  const cellsOf = (box) => [...box.querySelectorAll('button')];
+  const onKeyDown = (e) => {
+    const cells = cellsOf(e.currentTarget);
+    const from = cells.indexOf(document.activeElement);
+    if (from < 0) return;
+    const to = nextCell(cells.map((cell) => cell.getBoundingClientRect()), from, e.key, e);
+    if (to === null) return;
+    e.preventDefault(); // inside the grid these keys move focus and never scroll the page
+    if (to !== from && !cells[to].disabled) cells[to].focus();
+  };
+  // Whatever way focus arrives (Tab, an arrow, a tap, the game moving it), that cell becomes the tab stop.
+  const onFocusCapture = (e) => { const i = cellsOf(e.currentTarget).indexOf(e.target); if (i >= 0) setAt(i); };
+  return { tab: (i) => (i === at ? 0 : -1), keys: { onKeyDown, onFocusCapture } };
+}
+
+// The line under a grid saying which keys work in it. It shows only while the grid has keyboard focus
+// (see .keyhint in games.css), and it is the grid's description for screen readers: give the grid
+// aria-describedby with the same id.
+export const KeyHint = ({ id, children }) => html`<p class="keyhint small muted" id=${id}>${children}</p>`;
 
 export function Stepper({ label, value, min, max, onChange, format = (v) => v }) {
   return html`<div class="stepper" role="group" aria-label=${label}>

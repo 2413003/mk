@@ -57,6 +57,10 @@ an always-visible session clock and net position, and signposting to support.
 **Keyboard and screen readers.** Each result is read out once through one live region in the frame: what happened,
 what came back, and the session's net position (`say` in `web/app/state.js`, wording in `web/app/say.js`).
 Controls keep keyboard focus while they wait, and focus moves to the next control when a round opens or ends.
+The Mines tiles, the Keno numbers and the roulette table are each one tab stop. Inside one, the arrow keys,
+Home and End move between cells, following the grid as it is drawn at that width (`nextCell` in `web/app/grid.js`,
+`useGridKeys` in `web/app/ui.js`). Moving never turns a tile, picks a number or places a chip: that takes Enter
+or Space, one press at a time.
 
 **Accounts and money.** Age gate, identity check before any deposit or bet, sessions, a ledger that records
 every balance movement, deposits and withdrawals through a provider interface.

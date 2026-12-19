@@ -45,6 +45,9 @@
 
 * { box-sizing: border-box; }
 html, body { height: 100%; }
+/* Whatever takes keyboard focus is scrolled clear of the bars that stay on screen: the top bar, and the tabs on a phone. */
+html { scroll-padding: 68px 0 calc(76px + env(safe-area-inset-bottom, 0px)); }
+@media (min-width: 960px) { html { scroll-padding-bottom: 16px; } }
 body { margin: 0; background: var(--paper); color: var(--ink); font: 400 var(--t-base)/1.5 var(--font); -webkit-text-size-adjust: 100%; }
 h1, h2, h3, p, ul, ol, dl, dd, figure { margin: 0; }
 ul, ol { padding: 0; list-style: none; }

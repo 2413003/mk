@@ -5,7 +5,7 @@ import { html, useState, useEffect, useRef } from '../../vendor/htm-preact.js';
 import { GAMES, MINES_TILES, minesMultE4 } from '../../shared/games.js';
 import { fmt, fmtMult, fmtPct } from '../../shared/money.js';
 import { useRemembered } from '../state.js';
-import { Stepper, PaceButton, Verdict, Card, off } from '../ui.js';
+import { Stepper, PaceButton, Verdict, Card, KeyHint, off, useGridKeys } from '../ui.js';
 import { BLACKJACK_OUTCOME as OUTCOME } from '../say.js';
 import { useCasino, GamePage, StakeField } from './shell.js';
 import { Facts } from './instant.js';
@@ -33,6 +33,7 @@ export function Mines() {
   const c = useCasino('mines');
   const [mines, setMines] = useRemembered('mines:count', 3);
   const { round, open, start, move, settled } = useRound(c);
+  const grid = useGridKeys();
   const st = round?.state;
   const count = open ? st.mines : mines;
 
@@ -41,11 +42,12 @@ export function Mines() {
     const mine = st?.minesAt?.includes(i);
     const cls = turned ? 'safe' : mine ? `mine ${st.hit === i ? 'hit' : ''}` : st?.done ? 'dim' : '';
     const label = turned ? `Tile ${i + 1}, safe` : mine ? `Tile ${i + 1}, mine` : `Tile ${i + 1}, face down`;
-    return html`<button type="button" key=${i} class=${cls} aria-label=${label} disabled=${!open} ...${off(turned || c.busy, () => move({ type: 'pick', tile: i }))}>${turned ? '●' : mine ? '✕' : ''}</button>`;
+    return html`<button type="button" key=${i} tabindex=${grid.tab(i)} class=${cls} aria-label=${label} disabled=${!open} ...${off(turned || c.busy, () => move({ type: 'pick', tile: i }))}>${turned ? '●' : mine ? '✕' : ''}</button>`;
   };
 
   const stage = html`<div class="stage">
-    <div class="minefield" role="group" aria-label="Twenty-five tiles">${Array.from({ length: MINES_TILES }, (_, i) => tile(i))}</div>
+    <div class="minefield" role="group" aria-label="Twenty-five tiles" aria-describedby="mines-keys" ...${grid.keys}>${Array.from({ length: MINES_TILES }, (_, i) => tile(i))}</div>
+    <${KeyHint} id="mines-keys">Arrow keys move between tiles. Enter or Space turns one.<//>
     ${open ? html`<p class="verdict">${st.picked.length ? `Worth ${fmt(round.cashValue)} now` : 'Turn a tile to begin'}</p>` : html`<${Verdict} bet=${settled} />`}
   </div>`;
 

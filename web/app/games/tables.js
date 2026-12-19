@@ -4,7 +4,7 @@ import { html, useState, useRef, useEffect } from '../../vendor/htm-preact.js';
 import { GAMES, E4, maxStakeFor, plinkoTable, plinkoProbs, PLINKO_ROWS, ROULETTE_WHEEL_ORDER, rouletteColour } from '../../shared/games.js';
 import { fmt, fmtMult, fmtPct } from '../../shared/money.js';
 import { useRemembered, useStore, say } from '../state.js';
-import { Seg, Stepper, PaceButton, Verdict, off } from '../ui.js';
+import { Seg, Stepper, PaceButton, Verdict, KeyHint, off, useGridKeys } from '../ui.js';
 import { useCasino, GamePage, StakeField, useFrames, reducedMotion, cssVar } from './shell.js';
 import { Facts, RISK_OPTIONS } from './instant.js';
 
@@ -123,6 +123,7 @@ export function Roulette() {
   const [angle, setAngle] = useState(0);
   const [bet, setBet] = useState(null);
   const [winner, setWinner] = useState(null);
+  const grid = useGridKeys();
   const G = GAMES.roulette;
   const total = Object.values(bets).reduce((sum, v) => sum + v, 0);
   const step = 360 / 37;
@@ -160,8 +161,10 @@ export function Roulette() {
     return `M${pt(a0, 62)} L${pt(a0, 96)} A96 96 0 0 1 ${pt(a1, 96)} L${pt(a1, 62)} A62 62 0 0 0 ${pt(a0, 62)}Z`;
   };
 
-  const cell = (n) => html`<button type="button" key=${n} class=${`cell ${rouletteColour(n)} ${winner === n ? 'winner' : ''}`} aria-label=${named(`${n} ${rouletteColour(n)}`, 'straight', n)} onClick=${() => put('straight', n, `${n} ${rouletteColour(n)}`)}>${n}<${Chip} type="straight" value=${n} /></button>`;
-  const outside = (type, value, text) => html`<button type="button" key=${`${type}${value ?? ''}`} class="cell" aria-label=${named(text, type, value)} onClick=${() => put(type, value, text)}>${text}<${Chip} type=${type} value=${value} /></button>`;
+  // The table is one tab stop (useGridKeys). Each cell's place counts through the table in page order:
+  // zero is 0, the numbers are 1 to 36, then the dozens, the columns and the six even-money bets.
+  const cell = (n) => html`<button type="button" key=${n} tabindex=${grid.tab(n)} class=${`cell ${rouletteColour(n)} ${winner === n ? 'winner' : ''}`} aria-label=${named(`${n} ${rouletteColour(n)}`, 'straight', n)} onClick=${() => put('straight', n, `${n} ${rouletteColour(n)}`)}>${n}<${Chip} type="straight" value=${n} /></button>`;
+  const outside = (place, type, value, text) => html`<button type="button" key=${`${type}${value ?? ''}`} tabindex=${grid.tab(place)} class="cell" aria-label=${named(text, type, value)} onClick=${() => put(type, value, text)}>${text}<${Chip} type=${type} value=${value} /></button>`;
 
   const stage = html`<div class="stage">
     <div class="wheelbox" style="width:min(100%,260px)">
@@ -182,13 +185,14 @@ export function Roulette() {
       <span class="pointer" aria-hidden="true"></span>
     </div>
     <${Verdict} bet=${bet} />
-    <div class="felt">
-      <button type="button" class=${`cell green ${winner === 0 ? 'winner' : ''}`} aria-label=${named('0 green', 'straight', 0)} onClick=${() => put('straight', 0, '0 green')}>0<${Chip} type="straight" value=${0} /></button>
+    <div class="felt" role="group" aria-label="Roulette table" aria-describedby="roulette-keys" ...${grid.keys}>
+      <button type="button" tabindex=${grid.tab(0)} class=${`cell green ${winner === 0 ? 'winner' : ''}`} aria-label=${named('0 green', 'straight', 0)} onClick=${() => put('straight', 0, '0 green')}>0<${Chip} type="straight" value=${0} /></button>
       <div class="nums">${Array.from({ length: 36 }, (_, i) => cell(i + 1))}</div>
-      <div class="outside">${[1, 2, 3].map((d) => outside('dozen', d, `${d * 12 - 11} to ${d * 12}`))}</div>
-      <div class="outside">${[1, 2, 3].map((d) => outside('column', d, `${d}, ${d + 3}, ${d + 6} to ${d + 33}`))}</div>
-      <div class="outside six">${[outside('low', undefined, '1 to 18'), outside('even', undefined, 'Even'), outside('red', undefined, 'Red'), outside('black', undefined, 'Black'), outside('odd', undefined, 'Odd'), outside('high', undefined, '19 to 36')]}</div>
+      <div class="outside">${[1, 2, 3].map((d) => outside(36 + d, 'dozen', d, `${d * 12 - 11} to ${d * 12}`))}</div>
+      <div class="outside">${[1, 2, 3].map((d) => outside(39 + d, 'column', d, `${d}, ${d + 3}, ${d + 6} to ${d + 33}`))}</div>
+      <div class="outside six">${[outside(43, 'low', undefined, '1 to 18'), outside(44, 'even', undefined, 'Even'), outside(45, 'red', undefined, 'Red'), outside(46, 'black', undefined, 'Black'), outside(47, 'odd', undefined, 'Odd'), outside(48, 'high', undefined, '19 to 36')]}</div>
     </div>
+    <${KeyHint} id="roulette-keys">Arrow keys move around the table. Enter or Space puts a chip down.<//>
   </div>`;
 
   const controls = html`

@@ -11,6 +11,7 @@ import { planLimitChange, confirmLimitChange, pacingWaitMs, accountBlock, ageOn,
 import { fmt, parseAmount, fmtMult } from '../web/shared/money.js';
 import { prng, createBoard, advanceBoard, quoteLeg, settleLeg, combinedPriceE3 } from '../web/shared/sportsmodel.js';
 import { verdictText, resultLine, roundLine, cardName, waitLine } from '../web/app/say.js';
+import { nextCell } from '../web/app/grid.js';
 
 const cfg = configFor('any');
 const GB = PROFILES.GB;
@@ -314,4 +315,105 @@ test('spoken lines: each result in one line, and a return of the stake or less i
   assert.equal(cardName({ rank: 11, suit: 2 }), 'jack of diamonds');
   assert.equal(waitLine(4200), 'The next game can start in 5 seconds.');
   assert.equal(waitLine(900), 'The next game can start in 1 second.');
+});
+
+test('grid keys: arrows follow the grid as drawn, Home and End find the ends, and no other key is taken', () => {
+  // Boxes as the browser would report them. A band is one block of equal cells: `count` of them, `across` to a row.
+  const layout = (width, bands, { height = 38, gap = 3, between = 6 } = {}) => {
+    const boxes = [];
+    let top = 0;
+    for (const [count, across] of bands) {
+      const w = (width - (across - 1) * gap) / across;
+      for (let i = 0; i < count; i++) {
+        const left = (i % across) * (w + gap), t = top + Math.floor(i / across) * (height + gap);
+        boxes.push({ left, top: t, right: left + w, bottom: t + height });
+      }
+      top += Math.ceil(count / across) * (height + gap) - gap + between;
+    }
+    return boxes;
+  };
+  // Press keys one after another and say where focus ends up. 'Ctrl+End' holds Ctrl.
+  const walk = (boxes, from, ...keys) => keys.reduce((at, key) => {
+    const ctrlKey = key.startsWith('Ctrl+');
+    return nextCell(boxes, at, key.replace('Ctrl+', ''), { ctrlKey });
+  }, from);
+
+  // Mines: five by five. Tile numbers on screen are one more than these.
+  const mines = layout(360, [[25, 5]], { height: 66.4, gap: 6 });
+  assert.equal(walk(mines, 0, 'ArrowRight'), 1);
+  assert.equal(walk(mines, 1, 'ArrowDown'), 6);
+  assert.equal(walk(mines, 6, 'End'), 9);
+  assert.equal(walk(mines, 9, 'ArrowRight'), 10, 'Right at the end of a row carries on into the next');
+  assert.equal(walk(mines, 10, 'ArrowLeft'), 9, 'and Left goes back');
+  assert.equal(walk(mines, 12, 'Home'), 10);
+  assert.equal(walk(mines, 12, 'ArrowUp', 'ArrowUp', 'ArrowUp'), 2, 'Up stops at the top row');
+  assert.equal(walk(mines, 12, 'Ctrl+End'), 24);
+  assert.equal(walk(mines, 24, 'ArrowDown', 'ArrowRight'), 24, 'nowhere to go from the last tile');
+  assert.equal(walk(mines, 24, 'Ctrl+Home'), 0);
+  assert.equal(walk(mines, 0, 'ArrowUp', 'ArrowLeft', 'Home'), 0, 'nowhere to go from the first tile');
+  for (let i = 0; i < 25; i++) for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End']) {
+    const to = nextCell(mines, i, key);
+    assert.ok(Number.isInteger(to) && to >= 0 && to < 25, `${key} from tile ${i + 1}`);
+  }
+
+  // Keno: eight across, five rows. The number on a button is one more than its place.
+  const keno = layout(326, [[40, 8]], { height: 37.25, gap: 4 });
+  assert.equal(walk(keno, 0, 'ArrowRight', 'ArrowRight', 'ArrowDown'), 10);
+  assert.equal(walk(keno, 10, 'End', 'ArrowRight'), 16);
+  assert.equal(walk(keno, 39, 'ArrowUp'), 31);
+  assert.equal(walk(keno, 3, 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown'), 35, 'Down stops at the bottom row');
+  // Every number can be reached with Right alone, and with Left alone coming back.
+  let at = 0;
+  for (let n = 1; n < 40; n++) { at = nextCell(keno, at, 'ArrowRight'); assert.equal(at, n); }
+  for (let n = 38; n >= 0; n--) { at = nextCell(keno, at, 'ArrowLeft'); assert.equal(at, n); }
+
+  // Roulette. Places: 0 is zero, 1 to 36 the numbers, 37 to 39 the dozens, 40 to 42 the columns,
+  // 43 to 48 low, even, red, black, odd, high. On a phone the numbers are six across and the last six
+  // bets sit in two rows of three; on a desk the numbers are twelve across and those six are one row.
+  const phone = layout(326, [[1, 1], [36, 6], [3, 3], [3, 3], [6, 3]]);
+  const desk = layout(600, [[1, 1], [36, 12], [3, 3], [3, 3], [6, 6]]);
+  assert.equal(phone.length, 49);
+  assert.equal(walk(phone, 0, 'ArrowDown'), 3, 'below the middle of the zero');
+  assert.equal(walk(phone, 3, 'ArrowDown', 'ArrowRight', 'End', 'ArrowRight'), 13);
+  assert.equal(walk(phone, 5, 'ArrowUp'), 0);
+  assert.equal(walk(phone, 31, 'ArrowDown'), 37, 'a dozen sits under two numbers on a phone');
+  assert.equal(walk(phone, 34, 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown'), 47, 'down the middle to Odd');
+  assert.equal(walk(phone, 48, 'ArrowUp', 'ArrowUp', 'ArrowUp', 'ArrowUp'), 35, 'up the right-hand side to 35');
+  assert.equal(walk(phone, 45, 'Home'), 43);
+  assert.equal(walk(phone, 43, 'End', 'ArrowRight'), 46, 'Red is the end of its row on a phone');
+  assert.equal(walk(phone, 20, 'Ctrl+End'), 48);
+  assert.equal(walk(phone, 20, 'Ctrl+Home', 'ArrowLeft', 'ArrowUp', 'End'), 0);
+  assert.equal(walk(phone, 1, 'ArrowLeft'), 0);
+  assert.equal(walk(desk, 0, 'ArrowDown', 'ArrowDown', 'ArrowDown'), 30, 'the same key takes a different path on a desk');
+  assert.equal(walk(desk, 30, 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown'), 45, '13 to 24, the middle column, Red, and no further');
+  assert.equal(walk(desk, 12, 'ArrowDown'), 24);
+  assert.equal(walk(desk, 25, 'ArrowDown'), 37, 'a dozen sits under four numbers on a desk');
+  assert.equal(walk(desk, 28, 'ArrowDown'), 37);
+  assert.equal(walk(desk, 29, 'ArrowDown'), 38);
+  assert.equal(walk(desk, 43, 'ArrowUp'), 40);
+  assert.equal(walk(desk, 46, 'ArrowUp'), 41);
+  assert.equal(walk(desk, 48, 'ArrowUp', 'ArrowUp', 'ArrowUp'), 34);
+  assert.equal(walk(desk, 30, 'Home'), 25);
+  assert.equal(walk(desk, 30, 'End'), 36);
+  assert.equal(walk(desk, 45, 'Home', 'End'), 48, 'all six are one row on a desk');
+  // Up then Down, or Down then Up, never leaves the table and never throws, from any place at either width.
+  for (const table of [phone, desk]) for (let i = 0; i < 49; i++) for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End']) {
+    const to = nextCell(table, i, key);
+    assert.ok(Number.isInteger(to) && to >= 0 && to < 49, `${key} from place ${i}`);
+  }
+
+  // It goes by where the cells are drawn, not by their order in the page.
+  const [left, right] = layout(100, [[2, 2]]);
+  assert.equal(nextCell([right, left], 1, 'ArrowRight'), 0);
+  assert.equal(nextCell([right, left], 0, 'Home'), 1);
+
+  // Keys that are not ours come back null, so the page and the screen reader keep them. Nothing here ever
+  // presses a cell: turning a tile, picking a number and placing a chip stay with Enter and Space.
+  for (const key of ['Enter', ' ', 'Tab', 'Escape', 'PageDown', 'PageUp', 'a', '5']) assert.equal(nextCell(mines, 12, key), null, key);
+  for (const held of ['altKey', 'ctrlKey', 'metaKey', 'shiftKey']) assert.equal(nextCell(mines, 12, 'ArrowDown', { [held]: true }), null, `${held} with an arrow`);
+  for (const held of ['altKey', 'shiftKey']) assert.equal(nextCell(mines, 12, 'End', { [held]: true }), null, `${held} with End`);
+  assert.equal(nextCell(mines, 12, 'End', { ctrlKey: true, altKey: true }), null, 'a screen reader chord');
+  assert.equal(nextCell(mines, 12, 'End', { metaKey: true }), 24);
+  assert.equal(nextCell(mines, 99, 'ArrowDown'), null, 'a place that is not in the grid');
+  assert.equal(nextCell([], 0, 'ArrowDown'), null);
 });
