@@ -92,6 +92,7 @@ export function Rules() {
         <li class="limitrow">Stakes run from ${fmt(SLIP_RULES.minStake)} to ${fmt(SLIP_RULES.maxStake)} a bet. The most one bet can return is ${fmt(SLIP_RULES.maxReturn)}.</li>
         <li class="limitrow">An accumulator takes up to ${SLIP_RULES.maxLegs} selections, one from each event. Every selection must win.</li>
         <li class="limitrow">If a price moves before your bet is struck, you are shown the new price and asked to accept it.</li>
+        <li class="limitrow">Prices on an event are paused for a moment when something changes the game, such as a goal. No bet can be placed on that event until its prices are back. A selection already on your slip stays there and shows "Paused" until then.</li>
         <li class="limitrow">Handicap and total-points bets are settled on the line showing when the bet was struck.</li>
         <li class="limitrow">If an event is abandoned, that selection is void: a single is refunded and an accumulator continues without it.</li>
       </ul>

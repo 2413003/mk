@@ -1,10 +1,11 @@
 // The sportsbook: the board of events, price buttons, and the bet slip.
 
-import { html, useState, useEffect } from '../../vendor/htm-preact.js';
+import { html, useState, useEffect, useRef } from '../../vendor/htm-preact.js';
 import { combinedPriceE3, potentialReturn, SLIP_RULES } from '../../shared/sportsmodel.js';
 import { fmt, fmtOdds, parseAmount } from '../../shared/money.js';
-import { state, set, call, setBalance, bumpSession, readyToPlay, useStore, useRemembered, toggleLeg, inSlip, patchSlip, syncSlip, go } from '../state.js';
-import { AmountField, Seg, timeOf } from '../ui.js';
+import { state, set, call, setBalance, bumpSession, readyToPlay, useStore, useRemembered, toggleLeg, inSlip, patchSlip, syncSlip, go, say } from '../state.js';
+import { AmountField, Seg, timeOf, off } from '../ui.js';
+import { pausedLine, resumedLine } from '../say.js';
 
 export async function loadBoard() {
   try {
@@ -37,15 +38,19 @@ export function mergeBoard(events, removed) {
   syncSlip();
 }
 
+// A price on the board. One that is not on offer is switched off. One whose event has its prices paused
+// for a moment (after a goal) is back in seconds, so it stays where the keyboard can find it: it is marked
+// aria-disabled and ignores presses, and whoever had the keyboard on it still has it when the price returns.
 function Price({ ev, m, sel }) {
   const leg = { eventId: ev.id, market: m.key, selection: sel.key };
-  const closed = !sel.open || ev.suspended > 0 || ev.status === 'finished';
+  const closed = !sel.open || ev.status === 'finished';
+  const paused = !closed && ev.suspended > 0;
   const moved = sel.movedAt && Date.now() - sel.movedAt < 3500 ? sel.moved : null;
   const add = () => toggleLeg({ ...leg, priceE3: sel.priceE3, line: m.line, eventName: `${ev.home} v ${ev.away}`, marketName: m.name, selectionName: sel.name, open: true });
-  return html`<button type="button" class="price" aria-pressed=${String(inSlip(leg))} disabled=${closed} onClick=${add}
-    aria-label=${`${sel.name}, ${m.name}, ${closed ? 'not available' : fmtOdds(sel.priceE3)}`}>
+  return html`<button type="button" class="price" aria-pressed=${String(inSlip(leg))} disabled=${closed} ...${off(paused, add)}
+    aria-label=${`${sel.name}, ${m.name}, ${closed ? 'not available' : paused ? 'prices paused' : fmtOdds(sel.priceE3)}`}>
     <span>${sel.name}</span>
-    <b>${closed ? '–' : fmtOdds(sel.priceE3)}${moved ? html` <i class=${moved} aria-label=${moved === 'up' ? 'price went up' : 'price went down'}>${moved === 'up' ? '▲' : '▼'}</i>` : null}</b>
+    <b>${closed || paused ? '–' : fmtOdds(sel.priceE3)}${moved && !closed && !paused ? html` <i class=${moved} aria-label=${moved === 'up' ? 'price went up' : 'price went down'}>${moved === 'up' ? '▲' : '▼'}</i>` : null}</b>
   </button>`;
 }
 
@@ -91,13 +96,27 @@ export function Slip({ onDone, heading = true }) {
   const useKind = canAcca ? kind : 'single';
   const live = legs.filter((l) => l.open !== false);
   const moved = confirmMoved && legs.some((l) => l.was);
-  const closed = legs.some((l) => l.open === false);
+  // A selection that has closed has to come off the slip. One that is paused is only waiting for its
+  // event's prices to come back (a few seconds after a goal): the slip keeps it and says so, and the
+  // button waits with it, where the keyboard can still find it (off).
+  const closed = legs.some((l) => l.open === false && !l.paused);
+  const waiting = pausedLine(legs);
+  const held = closed || !!waiting; // no price to quote for the slip as it stands
+  // Screen readers hear a pause once when it begins and once when it ends, through the frame's live region.
+  // The line on the slip has no role of its own, so it is not read twice; "Place bet" is described by it.
+  const before = useRef(legs);
+  useEffect(() => {
+    const line = closed ? '' : waiting || resumedLine(before.current, legs);
+    before.current = legs;
+    if (line) say(line);
+  }, [legs]);
+  const waitingId = heading ? 'slip-waiting' : 'slip-waiting-dialog';
   const price = useKind === 'acca' ? combinedPriceE3(live) : null;
   const total = Number.isNaN(stakeMinor) ? 0 : useKind === 'acca' ? stakeMinor : stakeMinor * legs.length;
   const returns = Number.isNaN(stakeMinor) ? 0 : useKind === 'acca' ? potentialReturn(stakeMinor, price) : live.reduce((sum, l) => sum + potentialReturn(stakeMinor, l.priceE3), 0);
 
   async function place() {
-    if (busy || !readyToPlay()) return;
+    if (busy || waiting || !readyToPlay()) return;
     setBusy(true); setError(null);
     try {
       const out = await call('sports.place', {
@@ -116,9 +135,13 @@ export function Slip({ onDone, heading = true }) {
         setConfirmMoved(true);
       }
       if (err.code === 'SELECTION_CLOSED' && err.closed) {
-        patchSlip({ legs: legs.map((l, i) => (err.closed.includes(i) ? { ...l, open: false } : l)) });
+        patchSlip({ legs: legs.map((l, i) => (err.closed.includes(i) ? { ...l, open: false, paused: false } : l)) });
       }
-      setError(err.message);
+      // Prices were paused when the bet arrived: nothing was placed. The slip says so for itself, for as
+      // long as the pause lasts, so the refusal is not left on screen after it.
+      const pausedNow = err.code === 'SELECTION_PAUSED' && err.paused;
+      if (pausedNow) patchSlip({ legs: legs.map((l, i) => (err.paused.includes(i) ? { ...l, open: false, paused: true } : l)) });
+      else setError(err.message);
     } finally { setBusy(false); }
   }
 
@@ -146,7 +169,7 @@ export function Slip({ onDone, heading = true }) {
     </div>
     ${legs.map((l, i) => html`<div class="leg" key=${`${l.eventId}${l.market}${l.selection}`}>
       <b>${l.selectionName}</b>
-      <span class="pr">${confirmMoved && l.was ? html`<span class="was">${fmtOdds(l.was)}</span>` : null}${l.open === false ? 'Closed' : fmtOdds(l.priceE3)}</span>
+      <span class="pr">${l.paused ? 'Paused' : l.open === false ? 'Closed' : html`${confirmMoved && l.was ? html`<span class="was">${fmtOdds(l.was)}</span>` : null}${fmtOdds(l.priceE3)}`}</span>
       <span>${l.marketName}, ${l.eventName}</span>
       <button type="button" class="linkish small" aria-label=${`Remove ${l.selectionName}`} onClick=${() => patchSlip({ legs: legs.filter((_, j) => j !== i) })}>Remove</button>
     </div>`)}
@@ -154,14 +177,15 @@ export function Slip({ onDone, heading = true }) {
     <${AmountField} id="slip-stake" label=${useKind === 'single' && legs.length > 1 ? 'Stake on each' : 'Stake'} value=${stake} onInput=${(v) => patchSlip({ stake: v })}
       hint=${`From ${fmt(SLIP_RULES.minStake)} to ${fmt(SLIP_RULES.maxStake)}`} error=${Number.isNaN(stakeMinor) ? 'Enter an amount such as 5.00.' : null} />
     <dl class="kv">
-      ${useKind === 'acca' ? html`<dt>Combined price</dt><dd>${fmtOdds(price)}</dd>` : null}
+      ${useKind === 'acca' ? html`<dt>Combined price</dt><dd>${held ? '–' : fmtOdds(price)}</dd>` : null}
       <dt>Total stake</dt><dd>${fmt(total)}</dd>
-      <dt>Returns if ${useKind === 'acca' || legs.length === 1 ? 'it wins' : 'all win'}</dt><dd>${fmt(returns)}</dd>
+      <dt>Returns if ${useKind === 'acca' || legs.length === 1 ? 'it wins' : 'all win'}</dt><dd>${held ? '–' : fmt(returns)}</dd>
     </dl>
     ${closed ? html`<p class="small warn" role="alert">A selection has closed. Remove it to place the rest.</p>` : null}
+    ${waiting && !closed ? html`<p class="small waiting" id=${waitingId}>${waiting}</p>` : null}
     ${moved && !closed ? html`<p class="small" role="status">A price moved as you placed the bet. The new price is shown beside the old one.</p>` : null}
     ${error ? html`<p class="small warn" role="alert">${error}</p>` : null}
-    <button type="button" class="btn wide" disabled=${busy || closed || Number.isNaN(stakeMinor)} onClick=${place}>${moved ? 'Accept new prices and place bet' : 'Place bet'}</button>
+    <button type="button" class="btn wide" disabled=${busy || closed || Number.isNaN(stakeMinor)} aria-describedby=${waiting && !closed ? waitingId : undefined} ...${off(!!waiting, place)}>${moved ? 'Accept new prices and place bet' : 'Place bet'}</button>
   </div>`;
 }
 

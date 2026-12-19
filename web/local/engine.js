@@ -7,7 +7,7 @@ import { makeRng, commit, randomHex, buildChain, crashPointE2 } from '../shared/
 import { GAMES, GAME_ORDER, CRASH, configFor, settleInstant, checkStake, roundPayout, payoutOf, crashMultiplierE2, crashDurationMs, gameMeta, GameError } from '../shared/games.js';
 import { profileFor, PERIOD_MS, planLimitChange, confirmLimitChange, pacingWaitMs, accountBlock, reminderMinutes, HOUR, DAY, RuleError } from '../shared/rules.js';
 import { DEMO_CURRENCY, fmt } from '../shared/money.js';
-import { prng, createBoard, advanceBoard, publicEvent, quoteLeg, settleLeg, combinedPriceE3, potentialReturn, scoreLine, SLIP_RULES, SPORTS } from '../shared/sportsmodel.js';
+import { prng, createBoard, advanceBoard, publicEvent, legState, quoteLeg, settleLeg, combinedPriceE3, potentialReturn, scoreLine, SLIP_RULES, SPORTS } from '../shared/sportsmodel.js';
 import { ApiError } from '../app/api.js';
 
 const KEY = 'cf:preview:v1';
@@ -478,9 +478,14 @@ export function createLocalApi(saved) {
         if (legsIn.length < 2) fail('NEEDS_TWO', 'An accumulator needs at least two selections.');
         if (new Set(legsIn.map((l) => l.eventId)).size !== legsIn.length) fail('SAME_EVENT', 'An accumulator can only hold one selection from each event.');
       }
-      const quotes = legsIn.map((leg) => quoteLeg(board, leg));
-      const closed = quotes.map((q, i) => (q ? null : i)).filter((i) => i !== null);
+      // A closed selection has to come off the slip. A paused one only has to wait: prices on its event
+      // are paused for a moment, as after a goal, and nothing is struck on it until they are back.
+      const states = legsIn.map((leg) => legState(board, leg));
+      const where = (state) => states.map((s, i) => (s === state ? i : null)).filter((i) => i !== null);
+      const closed = where('closed'), paused = where('paused');
       if (closed.length) fail('SELECTION_CLOSED', 'One of your selections is no longer available. Remove it and try again.', { closed });
+      if (paused.length) fail('SELECTION_PAUSED', 'Prices are paused on one of your selections. Nothing has been placed. Try again when its price is back.', { paused });
+      const quotes = legsIn.map((leg) => quoteLeg(board, leg));
       const lineMoved = quotes.some((q, i) => (q.line ?? null) !== (legsIn[i].line ?? null));
       const priceMoved = quotes.some((q, i) => q.priceE3 !== legsIn[i].priceE3);
       if (lineMoved || (priceMoved && !input?.acceptChanges)) fail('PRICE_CHANGED', lineMoved ? 'A line on your slip has moved. Check the new selection and confirm.' : 'Prices on your slip have moved. Check them and confirm.', { quotes });
@@ -601,5 +606,6 @@ export function createLocalApi(saved) {
     return { reopen() {}, close() { listeners.delete(handler); } };
   }
 
-  return { mode: 'preview', call, subscribe, snapshot, stop() { clearInterval(crashTimer); clearInterval(sportsTimer); } };
+  // _board is for the tests and the run-through, as it is on the server's sports service.
+  return { mode: 'preview', call, subscribe, snapshot, stop() { clearInterval(crashTimer); clearInterval(sportsTimer); }, _board: () => board };
 }

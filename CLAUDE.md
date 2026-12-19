@@ -35,4 +35,8 @@ runs the tests alone; say so when you report.
 - Words on the site are plain, specific and in sentence case. A return of the stake or less is never called a win.
 - Design: indigo ink on pale paper, pink counterfoil slips, hairlines instead of shadows. Keep to the tokens at
   the top of `web/styles/app.css`. Check both themes and a phone-width screen.
+- The run-through must not depend on luck. The sports board and Crash keep playing while it works: a goal
+  pauses prices, a match ends, a round runs long. In `tools/shots.js`, pick prices with `pickQuiet` (matches
+  that have not started) and place with `placeBet`; to check a state the feed reaches by chance, set it
+  (`pausePrices`, `remindNow`) instead of waiting for it.
 - Record every change in the Log in `IMPROVEMENTS.md` and tick its backlog item.

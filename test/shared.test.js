@@ -9,8 +9,8 @@ import {
 } from '../web/shared/games.js';
 import { planLimitChange, confirmLimitChange, pacingWaitMs, accountBlock, ageOn, reminderMinutes, PROFILES, DAY, HOUR, MIN } from '../web/shared/rules.js';
 import { fmt, parseAmount, fmtMult } from '../web/shared/money.js';
-import { prng, createBoard, advanceBoard, quoteLeg, settleLeg, combinedPriceE3 } from '../web/shared/sportsmodel.js';
-import { verdictText, resultLine, roundLine, cardName, waitLine } from '../web/app/say.js';
+import { prng, createBoard, advanceBoard, legState, syncLeg, quoteLeg, settleLeg, combinedPriceE3 } from '../web/shared/sportsmodel.js';
+import { verdictText, resultLine, roundLine, cardName, waitLine, pausedLine, resumedLine } from '../web/app/say.js';
 import { nextCell } from '../web/app/grid.js';
 import { tabTo, outside } from '../web/app/modal.js';
 
@@ -322,6 +322,118 @@ test('sports feed: prices carry a margin, events finish, legs settle', () => {
   assert.ok(q.priceE3 >= 1010);
   assert.equal(quoteLeg(board, { eventId: 'nope', market: 'x', selection: 'y' }), null);
   assert.equal(combinedPriceE3([{ priceE3: 2000 }, { priceE3: 1500 }, { priceE3: 3000, status: 'void' }]), 3000);
+});
+
+test('sportsbook: prices paused after a goal are told apart from a selection that has closed', () => {
+  const rand = prng(7);
+  let now = 1_700_000_000_000;
+  const board = createBoard(rand, now);
+  const ev = board.events.find((e) => e.sport === 'football' && e.status === 'live' && e.markets[0].selections.every((s) => s.open));
+  const other = board.events.find((e) => e.sport === 'basketball' && e.status !== 'finished');
+  const pick = (e, mi = 0, si = 0) => ({ eventId: e.id, market: e.markets[mi].key, selection: e.markets[mi].selections[si].key, priceE3: e.markets[mi].selections[si].priceE3, line: e.markets[mi].line, eventName: `${e.home} v ${e.away}`, selectionName: e.markets[mi].selections[si].name, open: true });
+  const leg = pick(ev);
+  const sel = ev.markets[0].selections[0];
+  assert.equal(legState(board, leg), 'open');
+  assert.deepEqual(syncLeg(board, leg), { ...leg, open: true, paused: false });
+  assert.equal(pausedLine([leg]), '');
+
+  // A goal pauses the prices on its match. The leg is paused, not closed: nothing is quoted on it, it keeps
+  // its place on the slip, and the slip says what is happening without telling the player to remove it.
+  ev.suspended = 1;
+  assert.equal(legState(board, leg), 'paused');
+  assert.equal(quoteLeg(board, leg), null, 'nothing is quoted while prices are paused');
+  const waiting = syncLeg(board, leg);
+  assert.deepEqual([waiting.open, waiting.paused, waiting.priceE3], [false, true, leg.priceE3]);
+  const line = pausedLine([pick(other), waiting]);
+  assert.equal(line, `Prices are paused on ${leg.eventName} while they are worked out again. You can place this slip when they are back.`);
+  assert.doesNotMatch(line, /closed|remove|no longer/i);
+  assert.equal(pausedLine([waiting, { ...waiting, selection: 'draw' }, { ...pick(other), paused: true }]), `Prices are paused on ${leg.eventName} and ${other.home} v ${other.away} while they are worked out again. You can place this slip when they are back.`, 'each match is named once');
+
+  // The pause ends by itself, and the leg is open again at the price now on the board.
+  ev.suspended = 0;
+  sel.priceE3 += 250;
+  const back = syncLeg(board, waiting);
+  assert.deepEqual([back.open, back.paused, back.priceE3], [true, false, leg.priceE3 + 250]);
+  assert.equal(quoteLeg(board, back).priceE3, leg.priceE3 + 250);
+  // Its return is read out once, with the new price. Nothing is read out for a selection that was not
+  // waiting, one that is still waiting, or one that closed while it waited.
+  assert.equal(resumedLine([pick(other), waiting], [pick(other), back]), `Prices are back. ${ev.home} is now ${((leg.priceE3 + 250) / 1000).toFixed(2)}.`);
+  assert.equal(resumedLine([leg], [back]), '');
+  assert.equal(resumedLine([waiting], [waiting]), '');
+  assert.equal(resumedLine([waiting], [{ ...waiting, paused: false }]), '');
+  assert.equal(resumedLine([waiting], []), '');
+
+  // Closed is for what a wait will not bring back: a selection that is not on offer (paused or not), a
+  // market that has moved to another line, an event that is over, and one that has gone from the board.
+  sel.open = false;
+  assert.equal(legState(board, leg), 'closed');
+  ev.suspended = 1;
+  assert.equal(legState(board, leg), 'closed', 'a selection that is not on offer is closed even while prices are paused');
+  assert.deepEqual([syncLeg(board, back).open, syncLeg(board, back).paused], [false, false]);
+  ev.suspended = 0;
+  sel.open = true;
+  const handicap = pick(other, 1);
+  assert.equal(syncLeg(board, handicap).open, true);
+  assert.equal(legState(board, { ...handicap, line: handicap.line + 1 }), 'open', 'the server asks the player about a moved line, so it is not closed there');
+  assert.deepEqual([syncLeg(board, { ...handicap, line: handicap.line + 1 }).open, syncLeg(board, { ...handicap, line: handicap.line + 1 }).paused], [false, false], 'on the slip a selection is held at its line');
+  ev.status = 'finished';
+  assert.equal(legState(board, leg), 'closed');
+  ev.status = 'live';
+  assert.equal(legState(board, { eventId: 'nope', market: 'x', selection: 'y' }), 'closed');
+  assert.deepEqual([syncLeg(board, { eventId: 'nope', market: 'x', selection: 'y', priceE3: 2000 }).open, syncLeg(board, { eventId: 'nope', market: 'x', selection: 'y', priceE3: 2000 }).priceE3], [false, 2000]);
+
+  // Played forward, every goal pauses its match for one tick and no longer: a pause always ends in open
+  // prices or in full time, never in a slip left waiting.
+  let goals = 0;
+  for (let i = 0; i < 400; i++) {
+    const was = new Map(board.events.map((e) => [e.id, { suspended: e.suspended, total: e.score.home + e.score.away }]));
+    now += 3000;
+    advanceBoard(board, rand, now);
+    for (const e of board.events) {
+      const before = was.get(e.id);
+      if (!before || e.sport !== 'football') continue;
+      const scored = e.score.home + e.score.away > before.total;
+      if (e.status === 'finished') { assert.equal(e.suspended, 0); continue; }
+      assert.equal(e.suspended > 0, scored, `${e.id}: prices are paused on the tick of a goal and only then`);
+      const state = legState(board, { eventId: e.id, market: e.markets[0].key, selection: e.markets[0].selections.find((s) => s.open)?.key });
+      if (e.markets[0].selections.some((s) => s.open)) assert.equal(state, scored ? 'paused' : 'open');
+      if (scored) goals++;
+    }
+  }
+  assert.ok(goals > 10, `the feed should have scored some goals, it scored ${goals}`);
+});
+
+test('preview engine: a bet sent while prices are paused is refused as paused, charges nothing, and can be placed once they are back', async () => {
+  const { createLocalApi } = await import('../web/local/engine.js');
+  const api = createLocalApi();
+  try {
+    // Matches that have not started: the engine's own ticker leaves them alone while the test runs.
+    const [a, b] = api._board().events.filter((e) => e.status === 'scheduled' && e.markets[0].selections.every((s) => s.open));
+    const leg = (e) => ({ eventId: e.id, market: e.markets[0].key, selection: e.markets[0].selections[0].key, priceE3: e.markets[0].selections[0].priceE3, line: e.markets[0].line });
+    const balance = (await api.call('auth.me')).user.balance;
+    a.suspended = 1;
+    await assert.rejects(api.call('sports.place', { kind: 'single', legs: [leg(b), leg(a)], stake: 500 }), (err) => {
+      assert.equal(err.code, 'SELECTION_PAUSED');
+      assert.deepEqual(err.paused, [1]);
+      assert.match(err.message, /^Prices are paused on one of your selections\. Nothing has been placed\./);
+      return true;
+    });
+    assert.equal((await api.call('auth.me')).user.balance, balance, 'nothing is charged');
+    assert.equal((await api.call('sports.bets')).length, 0, 'and no part of the slip is placed');
+    assert.equal((await api.call('sports.board')).events.find((e) => e.id === a.id).suspended, 1, 'the board says the prices are paused');
+    // A closed selection has to come off the slip whatever else is waiting, so that is said first.
+    await assert.rejects(api.call('sports.place', { kind: 'single', legs: [leg(a), { eventId: 'nope', market: 'x', selection: 'y', priceE3: 2000 }], stake: 500 }), (err) => {
+      assert.equal(err.code, 'SELECTION_CLOSED');
+      assert.deepEqual(err.closed, [1]);
+      return true;
+    });
+    a.suspended = 0;
+    const placed = await api.call('sports.place', { kind: 'single', legs: [leg(b), leg(a)], stake: 500 });
+    assert.equal(placed.bets.length, 2);
+    assert.equal(placed.balance, balance - 1000);
+  } finally {
+    api.stop();
+  }
 });
 
 test('spoken lines: each result in one line, and a return of the stake or less is never called a win', () => {

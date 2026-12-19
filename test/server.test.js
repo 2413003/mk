@@ -331,6 +331,33 @@ test('sportsbook: singles and accumulators are struck at the quoted price and se
   assert.equal((await p.ok('auth.me')).user.balance, expected);
 });
 
+test('sportsbook: a bet sent while prices are paused is refused as paused, not as closed; nothing is charged, and it can be placed once they are back', async () => {
+  const p = await newPlayer();
+  const board = core.sports._board();
+  const [a, b] = board.events.filter((e) => e.status !== 'finished' && e.suspended === 0 && e.markets[0].selections.every((s) => s.open));
+  const leg = (e) => ({ eventId: e.id, market: e.markets[0].key, selection: e.markets[0].selections[0].key, priceE3: e.markets[0].selections[0].priceE3, line: e.markets[0].line });
+  a.suspended = 1; // what a goal does: prices on the match are paused until the next tick
+  try {
+    const refused = await p.call('sports.place', { kind: 'single', legs: [leg(b), leg(a)], stake: 500 });
+    assert.equal(refused.status, 409);
+    assert.equal(refused.error.code, 'SELECTION_PAUSED');
+    assert.deepEqual(refused.error.paused, [1], 'the reply says which selection is waiting');
+    assert.match(refused.error.message, /^Prices are paused on one of your selections\. Nothing has been placed\./);
+    assert.equal((await p.ok('auth.me')).user.balance, 50000, 'nothing is charged');
+    assert.equal((await p.ok('sports.bets')).length, 0, 'and no part of the slip is placed');
+    assert.equal((await p.ok('sports.board')).events.find((e) => e.id === a.id).suspended, 1, 'the board says the prices are paused');
+    await p.fail('sports.place', { kind: 'acca', legs: [leg(a), leg(b)], stake: 500 }, 'SELECTION_PAUSED');
+    // A closed selection has to come off the slip whatever else is waiting, so that is said first.
+    const closed = await p.fail('sports.place', { kind: 'single', legs: [leg(a), { eventId: 'nope', market: 'x', selection: 'y', priceE3: 2000 }], stake: 500 }, 'SELECTION_CLOSED');
+    assert.deepEqual(closed.closed, [1]);
+  } finally {
+    a.suspended = 0;
+  }
+  const placed = await p.ok('sports.place', { kind: 'single', legs: [leg(b), leg(a)], stake: 500 });
+  assert.equal(placed.bets.length, 2);
+  assert.equal(placed.balance, 50000 - 1000);
+});
+
 test('breaks and self-exclusion block play but never block a withdrawal', async () => {
   const p = await newPlayer();
   await p.fail('limits.break', { hours: 5 }, 'BAD_BREAK');

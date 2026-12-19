@@ -47,6 +47,17 @@ Every result is settled on the server. The return to player is printed on each g
 **Sportsbook.** A live board with in-play prices, singles and accumulators, a bet slip that asks before
 accepting a moved price, and settlement at full time. Fixtures come from a simulation with invented teams.
 
+**Paused prices.** A goal pauses the prices on its match until the next tick of the feed. That is a pause,
+not a closure, and the two are told apart everywhere (`legState` in `web/shared/sportsmodel.js`). On the board
+the match says "Prices paused" and its prices are dimmed and ignore presses, without being switched off, so the
+keyboard stays where it was. On the slip the selection shows "Paused" and stays: the slip names the match, quotes
+no return, and "Place bet" waits until the prices are back, then works again at the new price with nothing to
+dismiss. A screen reader hears the pause once when it begins and the new price once when it ends (`pausedLine`
+and `resumedLine` in `web/app/say.js`). A bet that reaches the server during a pause is refused as
+`SELECTION_PAUSED` and charges nothing.
+"Closed" is kept for what a wait will not bring back: a selection no longer on offer, a line that has moved,
+an event that is over. Only then does the slip ask for the selection to be removed.
+
 **Counterfoils.** Every bet leaves a receipt: stake, result, return, and the seed data needed to re-derive
 the result. The Fairness page re-checks any bet in the player's own browser.
 

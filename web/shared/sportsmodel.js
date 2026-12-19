@@ -304,13 +304,40 @@ export function publicEvent(ev) {
   return rest;
 }
 
-// Look up the live price for one leg of a bet. Throws nothing; returns null if it cannot be backed now.
-export function quoteLeg(board, leg) {
+const findLeg = (board, leg) => {
   const ev = board.events.find((e) => e.id === leg.eventId);
-  if (!ev || ev.status === 'finished' || ev.suspended > 0) return null;
-  const m = ev.markets.find((x) => x.key === leg.market);
+  const m = ev?.markets.find((x) => x.key === leg.market);
   const s = m?.selections.find((x) => x.key === leg.selection);
-  if (!s || !s.open) return null;
+  return { ev, m, s };
+};
+
+// Where one leg of a bet stands against the board right now:
+//   'open'    it can be backed at the price on the board
+//   'paused'  its event's prices are paused for a moment, as they are after a goal. Nothing can be struck
+//             on it until they are back, and then it is open again, usually at a new price
+//   'closed'  the event is over or gone, or the selection is not on offer
+// A pause is not a closure: the slip keeps a paused selection and waits; a closed one has to be taken off.
+export function legState(board, leg) {
+  const { ev, s } = findLeg(board, leg);
+  if (!ev || ev.status === 'finished' || !s || !s.open) return 'closed';
+  return ev.suspended > 0 ? 'paused' : 'open';
+}
+
+// Bring one leg of a slip up to date with the board: where it stands now and, while it is open, its price.
+// A slip holds a selection at the line it was picked at, so a leg whose market has moved to another line
+// is closed. The price of a leg that is paused or closed is left as it was; the slip does not show it.
+export function syncLeg(board, leg) {
+  const { m, s } = findLeg(board, leg);
+  const found = legState(board, leg);
+  const state = found !== 'closed' && (m.line ?? null) !== (leg.line ?? null) ? 'closed' : found;
+  return { ...leg, open: state === 'open', paused: state === 'paused', priceE3: state === 'open' ? s.priceE3 : leg.priceE3 };
+}
+
+// Look up the live price for one leg of a bet. Throws nothing; returns null if it cannot be backed now,
+// whether it is paused or closed (legState tells the two apart).
+export function quoteLeg(board, leg) {
+  if (legState(board, leg) !== 'open') return null;
+  const { ev, m, s } = findLeg(board, leg);
   return {
     eventId: ev.id, market: m.key, selection: s.key,
     priceE3: s.priceE3, line: m.line,

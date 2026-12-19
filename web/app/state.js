@@ -2,6 +2,7 @@
 // fast-moving visuals (the crash curve, countdowns) keep their own local clocks instead.
 
 import { useReducer, useEffect, useState } from '../vendor/htm-preact.js';
+import { syncLeg } from '../shared/sportsmodel.js';
 
 const listeners = new Set();
 
@@ -124,20 +125,13 @@ export function toggleLeg(leg) {
 export const inSlip = (leg) => state.slip.legs.some((l) => sameLeg(l, leg));
 export const patchSlip = (patch) => set({ slip: { ...state.slip, ...patch } });
 
-// Keep the slip in step with the board: fresh prices, and note anything that has closed.
+// Keep the slip in step with the board: fresh prices, and note anything that is paused for a moment or
+// has closed (syncLeg in the sports model tells the two apart).
 export function syncSlip() {
   const { slip, board } = state;
   if (!board || !slip.legs.length) return;
-  let changed = false;
-  const legs = slip.legs.map((leg) => {
-    const ev = board.events.find((e) => e.id === leg.eventId);
-    const m = ev?.markets.find((x) => x.key === leg.market);
-    const s = m?.selections.find((x) => x.key === leg.selection);
-    const open = !!(ev && ev.status !== 'finished' && !ev.suspended && s?.open && (m.line ?? null) === (leg.line ?? null));
-    const priceE3 = open ? s.priceE3 : leg.priceE3;
-    if (open !== leg.open || priceE3 !== leg.priceE3) changed = true;
-    return { ...leg, open, priceE3 };
-  });
+  const legs = slip.legs.map((leg) => syncLeg(board, leg));
+  const changed = legs.some((leg, i) => leg.open !== slip.legs[i].open || leg.paused !== !!slip.legs[i].paused || leg.priceE3 !== slip.legs[i].priceE3);
   if (changed) set({ slip: { ...slip, legs } });
 }
 

@@ -2,7 +2,7 @@
 
 import { randomBytes } from 'node:crypto';
 import {
-  prng, createBoard, advanceBoard, publicEvent, quoteLeg, settleLeg, combinedPriceE3, potentialReturn, scoreLine, SLIP_RULES, SPORTS,
+  prng, createBoard, advanceBoard, publicEvent, legState, quoteLeg, settleLeg, combinedPriceE3, potentialReturn, scoreLine, SLIP_RULES, SPORTS,
 } from '../../web/shared/sportsmodel.js';
 import { fmt } from '../../web/shared/money.js';
 import { AppError, newId, lockUser, createMutex, parseJson } from '../lib/util.js';
@@ -106,9 +106,14 @@ export function createSports({ db, clock, config, ledger, limits, bus }) {
     }
 
     return serial(async () => {
-      const quotes = legsIn.map((leg) => quoteLeg(board, leg));
-      const closed = quotes.map((q, i) => (q ? null : i)).filter((i) => i !== null);
+      // A closed selection has to come off the slip. A paused one only has to wait: prices on its event
+      // are paused for a moment, as after a goal, and nothing is struck on it until they are back.
+      const states = legsIn.map((leg) => legState(board, leg));
+      const where = (state) => states.map((s, i) => (s === state ? i : null)).filter((i) => i !== null);
+      const closed = where('closed'), paused = where('paused');
       if (closed.length) throw new AppError('SELECTION_CLOSED', 'One of your selections is no longer available. Remove it and try again.', { status: 409, closed });
+      if (paused.length) throw new AppError('SELECTION_PAUSED', 'Prices are paused on one of your selections. Nothing has been placed. Try again when its price is back.', { status: 409, paused });
+      const quotes = legsIn.map((leg) => quoteLeg(board, leg));
       const lineMoved = quotes.some((q, i) => (q.line ?? null) !== (legsIn[i].line ?? null));
       const priceMoved = quotes.some((q, i) => q.priceE3 !== legsIn[i].priceE3);
       if (lineMoved || (priceMoved && !input?.acceptChanges)) {

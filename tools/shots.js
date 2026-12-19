@@ -38,6 +38,60 @@ const clickText = async (page, text, selector = 'button, a', exact = true) => {
   return ok;
 };
 
+// Sportsbook helpers. Play goes on while the run-through works, and a goal pauses the prices on its match
+// for a few seconds, so a price picked from a match in play cannot always be placed a moment later.
+// The run-through must not depend on that luck. It picks from matches that have not started, latest start
+// first, one price from each: nothing happens in those until they kick off. (A match in play is used only
+// if too few are waiting to start.) Returns how many prices went on the slip.
+const pickQuiet = async (page, count) => {
+  const picked = await page.evaluate((n) => {
+    const open = (match) => match.querySelector('.price:not([disabled]):not([aria-disabled="true"]):not([aria-pressed="true"])');
+    const matches = [...document.querySelectorAll('.match')].filter(open);
+    const waiting = matches.filter((m) => /^Starts /.test(m.querySelector('.pill')?.textContent.trim() || '')).reverse();
+    const chosen = [...waiting, ...matches.filter((m) => !waiting.includes(m))].slice(0, n);
+    for (const match of chosen) open(match).click();
+    return chosen.length;
+  }, count);
+  if (picked < count) problems.push(`[missing] wanted ${count} open prices on ${await page.evaluate(() => location.hash)}, found ${picked}`);
+  return picked;
+};
+// Press "Place bet" in the slip dialog and wait for "Bet placed". The button waits while prices are paused
+// and comes back by itself, so give it the length of a pause; a selection that has closed is taken off, as
+// the slip asks; and a price that moved is accepted on a second press.
+async function placeBet(page) {
+  for (let i = 0; i < 60; i++) {
+    const saw = await page.evaluate(() => {
+      const slip = document.querySelector('.dialog .slip');
+      if (!slip) return 'no slip';
+      if ([...slip.querySelectorAll('h2, b')].some((e) => e.textContent.trim() === 'Bet placed')) return 'placed';
+      const shut = [...slip.querySelectorAll('.leg')].find((leg) => leg.querySelector('.pr')?.textContent.trim() === 'Closed');
+      if (shut) { shut.querySelector('button').click(); return 'removed a closed selection'; }
+      const go = [...slip.querySelectorAll('button')].find((b) => /^(Place bet|Accept new prices and place bet)$/.test(b.textContent.trim()));
+      if (go && !go.disabled && go.getAttribute('aria-disabled') !== 'true') { go.click(); return 'pressed'; }
+      return 'waiting';
+    });
+    if (saw === 'placed') return true;
+    if (saw === 'no slip') break;
+    await sleep(250);
+  }
+  problems.push(`[missing] the bet on the slip could not be placed on ${await page.evaluate(() => location.hash)}`);
+  return false;
+}
+// Pause the prices on the event of the slip's first selection, or bring them back (at a new price when one
+// is given), the way a goal does: on the engine's own board, and told to the page at once instead of at
+// the next tick. Returns the event's name.
+const pausePrices = (page, on, priceE3 = null) => page.evaluate(async (paused, price) => {
+  const { state } = await import(new URL('app/state.js', document.baseURI).href);
+  const { mergeBoard } = await import(new URL('app/views/sports.js', document.baseURI).href);
+  const leg = state.slip.legs[0];
+  const ev = state.api._board().events.find((e) => e.id === leg.eventId);
+  ev.suspended = paused ? 200 : 0;
+  if (price) ev.markets.find((m) => m.key === leg.market).selections.find((s) => s.key === leg.selection).priceE3 = price;
+  const { model, ...seen } = JSON.parse(JSON.stringify(ev));
+  mergeBoard([seen], []);
+  return `${ev.home} v ${ev.away}`;
+}, on, priceE3);
+
 // Keyboard helpers. The name a screen reader would give the control that has focus; a key press, with
 // Control or Shift held when written 'Control+End'; and a walk through a grid of buttons, which checks
 // after each key that focus is where the layout on screen says it should be.
@@ -178,14 +232,14 @@ if (scenario === 'tour') {
 
   await goto(page, 'sports');
   await sleep(800);
-  await page.evaluate(() => { const p = [...document.querySelectorAll('.price:not([disabled])')]; p[0]?.click(); p[4]?.click(); });
+  await pickQuiet(page, 2);
   await sleep(300);
   await shot(page, 'm-sports', true);
   await clickText(page, 'Slip', '.tabs button', false);
   await sleep(400);
   await shot(page, 'm-slip');
-  await clickText(page, 'Place bet', '.dialog button');
-  await sleep(600);
+  await placeBet(page);
+  await sleep(300);
   await shot(page, 'm-slip-placed');
   await clickText(page, 'See my bets', '.dialog button');
   await sleep(700);
@@ -578,8 +632,26 @@ if (scenario === 'flows') {
   // reminder has the keyboard, and the slip gets it back afterwards.
   await goto(page, 'sports');
   await sleep(800);
-  await page.evaluate(() => document.querySelector('.price:not([disabled])')?.click());
+  await pickQuiet(page, 1);
   await sleep(300);
+  // Prices pause on an event for a few seconds after a goal. On the board a paused price is dimmed and
+  // ignores presses, but it is not switched off: whoever has the keyboard on it keeps it through the pause.
+  const paused = (ok, what) => { if (!ok) problems.push(`[paused prices] ${what}`); };
+  const pickedPrice = () => page.evaluate(() => { const b = document.querySelector('.price[aria-pressed="true"]'); return b ? { name: b.getAttribute('aria-label'), off: b.getAttribute('aria-disabled') === 'true', gone: b.disabled, focus: document.activeElement === b } : null; });
+  await page.focus('.price[aria-pressed="true"]');
+  const match = await pausePrices(page, true);
+  await sleep(200);
+  let onBoard = await pickedPrice();
+  paused(onBoard?.off && !onBoard.gone && onBoard.focus, `board: a paused price should be dimmed, not switched off, and keep the keyboard: ${JSON.stringify(onBoard)}`);
+  paused(/, prices paused$/.test(onBoard?.name || ''), `board: a paused price should be named as paused, it was named "${onBoard?.name}"`);
+  paused(await page.evaluate(() => [...document.querySelectorAll('.match .meta .warn')].some((e) => e.textContent.trim() === 'Prices paused')), 'board: the match should say "Prices paused"');
+  await page.keyboard.press('Enter');
+  await sleep(200);
+  paused(await page.evaluate(async () => (await import(new URL('app/state.js', document.baseURI).href)).state.slip.legs.length) === 1, 'board: pressing a paused price should change nothing on the slip');
+  await pausePrices(page, false);
+  await sleep(200);
+  onBoard = await pickedPrice();
+  paused(onBoard && !onBoard.off && !onBoard.gone && onBoard.focus && /, \d+\.\d\d$/.test(onBoard.name), `board: when prices are back the price should be live again with the keyboard still on it: ${JSON.stringify(onBoard)}`);
   await page.focus('.tabs button');
   await page.keyboard.press('Enter');
   await sleep(300);
@@ -602,6 +674,51 @@ if (scenario === 'flows') {
   flag(!(await dialogUp(page, 'A moment to check in')) && await dialogUp(page, 'Your bet slip'), 'reminder over the slip: answering it should leave the slip open');
   flag(await focusInDialog(page) && await focusName(page) === inSlip, `reminder over the slip: the keyboard should go back to "${inSlip}" in the slip, it went to "${await focusName(page)}"`);
   flag(!(await reachableBehind(page)), `slip: after the reminder, these could be reached behind it: ${await reachableBehind(page)}`);
+
+  // The same pause, seen from the slip. It says prices are paused and on which match, keeps the selection
+  // and waits: it does not call the selection closed or say to remove it, and it quotes no return it cannot
+  // stand behind. "Place bet" waits too, without leaving the tab order, and pressing it places nothing.
+  // When prices are back the slip shows the new price and the bet can be placed, with nothing to dismiss.
+  // A screen reader hears the pause once and its end once, and "Place bet" is described by the reason it waits.
+  const slipSays = () => page.evaluate(() => {
+    const go = [...document.querySelectorAll('.dialog .slip button')].find((b) => b.textContent.trim() === 'Place bet');
+    return {
+      price: document.querySelector('.dialog .leg .pr')?.textContent.trim(),
+      waiting: document.querySelector('.dialog .slip .waiting')?.textContent.trim() || '',
+      said: document.querySelector('#said').textContent,
+      alert: [...document.querySelectorAll('.dialog [role="alert"]')].map((e) => e.textContent.trim()).join(' '),
+      returns: [...document.querySelectorAll('.dialog .kv dd')].pop()?.textContent.trim(),
+      button: go ? { off: go.getAttribute('aria-disabled') === 'true', gone: go.disabled, focus: document.activeElement === go, because: document.getElementById(go.getAttribute('aria-describedby'))?.textContent.trim() || '' } : null,
+      legs: document.querySelectorAll('.dialog .leg').length,
+    };
+  });
+  const quoted = await slipSays();
+  paused(/^\d+\.\d\d$/.test(quoted.price || '') && quoted.button && !quoted.button.off && !quoted.button.gone && !quoted.button.because, `slip: before the pause it should show a price and a live "Place bet": ${JSON.stringify(quoted)}`);
+  await page.evaluate(() => [...document.querySelectorAll('.dialog .slip button')].find((b) => b.textContent.trim() === 'Place bet')?.focus());
+  await pausePrices(page, true);
+  await sleep(200);
+  const pausedWords = `Prices are paused on ${match} while they are worked out again. You can place this slip when they are back.`;
+  let slip = await slipSays();
+  paused(slip.price === 'Paused', `slip: a paused selection should show "Paused" where its price was, it showed "${slip.price}"`);
+  paused(slip.waiting === pausedWords, `slip: it should say which match is paused and what happens next, it said "${slip.waiting}"`);
+  paused(slip.said === pausedWords, `slip: the pause should be read out, what was read out was "${slip.said}"`);
+  paused(!slip.alert && !(await page.evaluate(() => /closed|Remove it/.test(document.querySelector('.dialog .slip').textContent))), `slip: a paused selection is not closed and need not be removed, but the slip said "${slip.alert}"`);
+  paused(slip.returns === '–', `slip: no return should be quoted while a price is paused, it showed "${slip.returns}"`);
+  paused(slip.button?.off && !slip.button.gone && slip.button.focus && slip.button.because === pausedWords, `slip: "Place bet" should wait where the keyboard can find it, keep the keyboard, and be described by why it waits: ${JSON.stringify(slip.button)}`);
+  await page.keyboard.press('Enter');
+  await sleep(400);
+  slip = await slipSays();
+  paused(slip.legs === 1 && slip.price === 'Paused' && !slip.alert, `slip: pressing "Place bet" while prices are paused should place nothing and refuse nothing: ${JSON.stringify(slip)}`);
+  await shot(page, 'f-slip-paused');
+  const back = Math.round(Number(quoted.price) * 1000) + 500;
+  await pausePrices(page, false, back);
+  await sleep(200);
+  slip = await slipSays();
+  paused(slip.price === (back / 1000).toFixed(2), `slip: when prices are back it should show the new price ${(back / 1000).toFixed(2)}, it showed "${slip.price}"`);
+  paused(!slip.waiting && !slip.alert && slip.returns !== '–', `slip: when prices are back there should be nothing left to read or dismiss: ${JSON.stringify(slip)}`);
+  paused(new RegExp(`^Prices are back\\. .+ is now ${(back / 1000).toFixed(2).replace('.', '\\.')}\\.$`).test(slip.said), `slip: the new price should be read out when prices are back, what was read out was "${slip.said}"`);
+  paused(slip.button && !slip.button.off && !slip.button.gone && slip.button.focus && !slip.button.because, `slip: when prices are back "Place bet" should be live again with the keyboard still on it: ${JSON.stringify(slip.button)}`);
+  await shot(page, 'f-slip-back');
   await page.keyboard.press('Escape');
   await sleep(300);
   flag(!(await dialogUp(page, 'Your bet slip')), 'slip: Escape should close it');
@@ -688,11 +805,11 @@ if (scenario === 'server') {
   await sleep(500);
   await goto(page, 'sports');
   await sleep(900);
-  await page.evaluate(() => { const p = [...document.querySelectorAll('.price:not([disabled])')]; p[1]?.click(); });
+  await pickQuiet(page, 1);
   await clickText(page, 'Slip', '.tabs button', false);
   await sleep(400);
-  await clickText(page, 'Place bet', '.dialog button');
-  await sleep(700);
+  await placeBet(page);
+  await sleep(400);
   await shot(page, 's-bet-placed');
   await clickText(page, 'Keep browsing', '.dialog button');
   await goto(page, 'crash');

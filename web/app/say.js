@@ -2,7 +2,7 @@
 // the stage and read out by screen readers. Plain text with no page code, so the tests read it too.
 // A return of the stake or less is stated as it is and never called a win.
 
-import { fmt } from '../shared/money.js';
+import { fmt, fmtOdds } from '../shared/money.js';
 import { cardLabel, blackjackTotal, MINES_TILES } from '../shared/games.js';
 
 const RANK_NAME = ['', 'ace', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'jack', 'queen', 'king'];
@@ -82,6 +82,24 @@ export function roundLine(round, action, session) {
     }
     default: return sentences(...end);
   }
+}
+
+// The bet slip while prices are paused on an event, as they are for a moment after a goal: which events,
+// why nothing can be struck, and what happens next. A paused selection is only waiting, so this never
+// calls it closed and never says to remove it. Empty when nothing on the slip is paused.
+export function pausedLine(legs) {
+  const events = [...new Set(legs.filter((l) => l.paused).map((l) => l.eventName))];
+  if (!events.length) return '';
+  return `Prices are paused on ${events.join(' and ')} while they are worked out again. You can place this slip when they are back.`;
+}
+
+// Read out once when a pause ends: each selection that was waiting and is open again, at the price it has
+// now. `before` is the slip as it was a moment ago. Empty when nothing has come back.
+export function resumedLine(before, legs) {
+  const same = (a, b) => a.eventId === b.eventId && a.market === b.market && a.selection === b.selection;
+  const back = legs.filter((l) => l.open !== false && !l.paused && before.some((b) => b.paused && same(b, l)));
+  if (!back.length) return '';
+  return `Prices are back. ${back.map((l) => `${l.selectionName} is now ${fmtOdds(l.priceE3)}`).join(', ')}.`;
 }
 
 export function waitLine(ms) {
