@@ -11,15 +11,16 @@ and nothing here is licensed. Real-money operation needs a licence and the licen
 
 Branch `counterfoil` of `2413003/mk`. `IMPROVEMENTS.md` holds the standing rules, the backlog and the log of changes.
 
-**The website.** The browser-only preview is published at https://2413003.github.io/mk/counterfoil/. It is a
-static copy of `web/` that runs entirely in the visitor's browser: one built-in player, demo credits, nothing
-sent anywhere. It asks the visitor's age before it opens, and the page asks search engines not to list it.
-`npm run publish:site` rebuilds it from this branch. The server is not deployed anywhere.
+**Seeing it.** `npm run preview` serves the browser-only preview on your own machine, and Galen has the same
+preview as a private page. It runs entirely in the browser: one built-in player, demo credits, nothing sent
+anywhere. It asks the visitor's age before it opens, and the page asks search engines not to list it.
+The server is not deployed anywhere.
 
-**The other project.** `main` of the same repository is the public MK Beta website, which GitHub Pages serves.
-The published copy is one folder there, `counterfoil/`, and that folder is the only thing this project changes
-on `main`. Counterfoil is not an MK service: it has no tile on the MK Beta page, is not in its sitemap and is
-not linked from any MK page.
+**Not on GitHub Pages.** `main` of the same repository is a different project, the public MK Beta website,
+which GitHub Pages serves. `npm run publish:site` can put the preview there as one folder, `counterfoil/`
+(it would be served at https://2413003.github.io/mk/counterfoil/), touching nothing else. It has not been run:
+it changes a live site, so it waits for Galen's go-ahead. Counterfoil is not an MK service: it has no tile on
+the MK Beta page, is not in its sitemap and is not linked from any MK page.
 
 ## Run it
 
@@ -30,7 +31,7 @@ npm test             # game maths, rules, and end-to-end tests over real HTTP
 npm run check        # the tests, then a run-through of the site in a real browser
 npm run preview      # browser-only preview at http://localhost:3200 (no server, one built-in player)
 npm run build:preview  # writes the same preview as a static site to ./dist-preview
-npm run publish:site   # publishes that static site to https://2413003.github.io/mk/counterfoil/
+npm run publish:site   # copies that static site to main for GitHub Pages. Only on Galen's go-ahead
 ```
 
 To create the operator account, set `ADMIN_EMAIL` and `ADMIN_PASSWORD` (see `.env.example`) and restart.

@@ -5,6 +5,8 @@
 // replaces with a fresh static build of this branch. It refuses to commit if anything else is staged, never
 // force-pushes, and leaves this checkout on its own branch (the work happens in a throwaway worktree).
 //
+// Run it only when Galen has asked for the site to be published: it changes a live website.
+//
 //   node tools/publish.js ["what changed"]
 
 import { execFileSync } from 'node:child_process';
