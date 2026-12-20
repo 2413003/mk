@@ -3,7 +3,7 @@
 import { html, useState, useEffect, useRef } from '../../vendor/htm-preact.js';
 import { combinedPriceE3, potentialReturn, SLIP_RULES } from '../../shared/sportsmodel.js';
 import { fmt, fmtOdds, parseAmount } from '../../shared/money.js';
-import { state, set, call, setBalance, bumpSession, readyToPlay, useStore, useRemembered, toggleLeg, inSlip, patchSlip, syncSlip, go, say } from '../state.js';
+import { state, set, call, setBalance, bumpSession, readyToPlay, heldByReminder, useStore, useRemembered, toggleLeg, inSlip, patchSlip, syncSlip, go, say } from '../state.js';
 import { AmountField, Seg, timeOf, off } from '../ui.js';
 import { pausedLine, resumedLine } from '../say.js';
 
@@ -141,7 +141,9 @@ export function Slip({ onDone, heading = true }) {
       // long as the pause lasts, so the refusal is not left on screen after it.
       const pausedNow = err.code === 'SELECTION_PAUSED' && err.paused;
       if (pausedNow) patchSlip({ legs: legs.map((l, i) => (err.paused.includes(i) ? { ...l, open: false, paused: true } : l)) });
-      else setError(err.message);
+      // A reminder was waiting: nothing was placed, and the reminder is on screen over the slip. The
+      // slip is as it was, ready to be placed once the reminder is answered.
+      else if (!heldByReminder(err)) setError(err.message);
     } finally { setBusy(false); }
   }
 

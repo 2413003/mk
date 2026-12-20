@@ -171,6 +171,7 @@ export function createCrash({ db, clock, config, ledger, limits, settings, bus }
       const balance = await db.tx(async (q) => {
         const user = await lockUser(q, userId);
         limits.assertCanPlay(user, now);
+        await limits.assertReminderAnswered(q, user, sessionId, now); // a bet on a new round waits for the answer; leaving one in flight never does
         const wait = pacingWaitMs(user.lastCycleAt, now, profile);
         if (wait > 0) throw new AppError('TOO_SOON', 'The next game can start in a moment.', { status: 429, waitMs: wait });
         if (profile.casino.oneGameAtATime) {

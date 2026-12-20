@@ -63,7 +63,19 @@ the result. The Fairness page re-checks any bet in the player's own browser.
 
 **Safer gambling.** Deposit and loss limits (lowering is immediate; raising waits 24 hours and needs
 confirming), a limit prompt before the first deposit, timed reminders that begin at the shortest interval
-on offer, breaks, self-exclusion, an always-visible session clock and net position, and signposting to support.
+on offer and hold play until they are answered, breaks, self-exclusion, an always-visible session clock and
+net position, and signposting to support.
+
+**Reminders hold play.** From the moment a reminder is due until the player answers it, no stake is taken on
+a new casino game or Crash round, and no new sports bet is placed. The rule is kept where the money moves, in
+the server and in the preview engine alike (`reminderHold` in `web/shared/rules.js`; `assertReminderAnswered`
+in `server/services/money.js`), so it does not rest on the page that shows the reminder. A stake sent in that
+time is refused as `REMINDER_DUE` and charges nothing. A round that is already open is not held: a move in it
+goes ahead, a blackjack hand that has been dealt can still be doubled, and a bet can still be taken out of a
+Crash round. A withdrawal is never held. On the page the reminder comes up the moment it is due, and a stake
+refused for this reason brings it up as well. The reminder is then the whole message: no refusal is left on
+the game or the slip behind it, and the slip keeps its selections. A reminder belongs to the session the player
+is signed in on. It is timed from signing in, or from the last answer given in that session.
 
 **Keyboard and screen readers.** Each result is read out once through one live region in the frame: what happened,
 what came back, and the session's net position (`say` in `web/app/state.js`, wording in `web/app/say.js`).
@@ -142,7 +154,8 @@ the Gambling Commission's rules at the time of writing:
 | Limit prompt before the first deposit; decreases immediate; increases after 24 hours and confirmed | `services/money.js`, `planLimitChange()` in `rules.js` |
 | Timed reminders, breaks up to six weeks, self-exclusion from six months | `services/money.js` |
 | The default reminder interval is the shortest one on offer, and applies until the player chooses another | `reminderMinutes()` in `rules.js`. An account holds only the player's own choice (`reminder_minutes`, empty until made), so a default is never stored and cannot go stale |
-| A reminder stays on screen until the player answers it | `RealityCheck` in `web/app/views/account.js`; `Dialog` in `web/app/ui.js` switches off the page behind it. The server does not yet refuse a stake while a reminder waits: see the backlog |
+| A reminder stays on screen until the player answers it | `RealityCheck` in `web/app/views/account.js`; `Dialog` in `web/app/ui.js` switches off the page behind it |
+| No stake on a new game or a new bet while a reminder waits for its answer. A round already open can be finished, and a dealt blackjack hand doubled | `reminderHold()` in `rules.js`, asked by `assertReminderAnswered()` in `services/money.js` inside every new stake's transaction: `admit()` in `services/casino.js`, `placeBet()` in `services/crash.js`, `place()` in `services/sports.js`. Not asked by `act()`, by `cashOut()` in `services/crash.js`, or for a withdrawal |
 | Withdrawals always open; no cancelling a withdrawal back into play | `cashier.withdraw()` |
 | Net deposits over the review threshold flag the account | `cashier.deposit()` |
 | Marketing off until chosen by channel and product | `limits.setMarketing()` |

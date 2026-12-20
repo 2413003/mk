@@ -134,11 +134,16 @@ const reachableBehind = (page) => page.evaluate(() => {
 });
 const liveRegionsOn = (page) => page.evaluate(() => !document.querySelector('#said').closest('[inert]') && !document.querySelector('.toasts').closest('[inert]'));
 const leftSwitchedOff = (page) => page.evaluate(() => document.querySelectorAll('[inert]').length);
-// Make the reminder due now. It normally arrives after the interval the player chose.
-const remindNow = (page) => page.evaluate(async () => {
+// Make the reminder due now. It normally arrives after the interval the player chose. The preview engine
+// is told first, because it holds play from the moment a reminder is due, and then the page. With
+// tellPage: false the page is left to find out from the engine's refusal, as it does when a press reaches
+// the engine before the page's own timer has gone off. (Against a server only the page can be told.)
+const remindNow = (page, { tellPage = true } = {}) => page.evaluate(async (tell) => {
   const { state, set } = await import(new URL('app/state.js', document.baseURI).href);
-  set({ session: { ...state.session, realityDueAt: 0 } });
-});
+  const session = state.api._session?.();
+  if (session) session.realityAt = 0;
+  if (tell) set({ session: { ...state.session, realityDueAt: 0 } });
+}, tellPage);
 // Tab until focus comes back to where it began, noting every stop that was not inside the newest dialog.
 async function tabRound(page, where, key = 'Tab') {
   const began = await focusName(page);
@@ -628,6 +633,39 @@ if (scenario === 'flows') {
   flag(await leftSwitchedOff(page) === 0, 'reminder: part of the page was left switched off after it was answered');
   flag(await stubCount() === played, 'reminder: answering it played a game');
 
+  // The hold is not the page's alone: from the moment a reminder is due, the engine takes no stake on a
+  // new game or bet until it is answered. Here the reminder falls due in the engine and the page has not
+  // caught up, as when a press beats the page's timer. Roll plays nothing and charges nothing, the
+  // reminder comes up at once, and it is the whole message: no refusal is left under the controls.
+  const hold = (ok, what) => { if (!ok) problems.push(`[reminder hold] ${what}`); };
+  const purse = () => page.evaluate(() => document.querySelector('.purse b')?.textContent.trim());
+  const refusalShown = () => page.evaluate(() => document.querySelector('.controls [role="alert"]')?.textContent.trim() || '');
+  const balanceBefore = await purse();
+  await remindNow(page, { tellPage: false });
+  hold(!(await dialogUp(page, 'A moment to check in')), 'the page should not know yet that the reminder is due');
+  await page.keyboard.press('Enter');
+  await sleep(400);
+  hold(await focusOnTitle(page, 'A moment to check in'), `a Roll sent while a reminder was due should bring the reminder up, with the keyboard on its title: the keyboard was on "${await focusName(page)}"`);
+  hold(await stubCount() === played && await purse() === balanceBefore, `a Roll sent while a reminder was due should play nothing and charge nothing: ${(await stubCount()) - played} played, balance ${balanceBefore} then ${await purse()}`);
+  hold(!(await refusalShown()), `the reminder says it for itself, but the game also showed "${await refusalShown()}"`);
+  // While it waits the engine refuses a stake however it is sent. These are the calls a page makes, sent by hand.
+  const sent = await page.evaluate(async () => {
+    const { state } = await import(new URL('app/state.js', document.baseURI).href);
+    const send = (name, body) => state.api.call(name, body).then(() => 'taken', (err) => err.code);
+    return [await send('casino.play', { game: 'dice', stake: 100, params: { target: 50, direction: 'over' } }), await send('casino.start', { game: 'mines', stake: 100, params: { mines: 3 } })].join(' and ');
+  });
+  hold(sent === 'REMINDER_DUE and REMINDER_DUE', `with a reminder waiting, a dice game and a Mines round sent straight to the engine should both be refused as REMINDER_DUE: ${sent}`);
+  hold(await stubCount() === played && await purse() === balanceBefore, 'a stake sent straight to the engine while a reminder waited was taken');
+  await shot(page, 'f-reminder-hold');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await sleep(500);
+  hold(!(await dialogUp(page, 'A moment to check in')) && /:Roll$/.test(await at()), `"Keep playing" should answer the reminder and give the keyboard back to Roll, it went to ${await at()}`);
+  hold(!(await refusalShown()), `once the reminder is answered nothing should be left under the controls, but there was "${await refusalShown()}"`);
+  await page.keyboard.press('Enter');
+  await sleep(1500);
+  hold(await stubCount() === played + 1, 'once the reminder is answered, Roll should play a game');
+
   // The bet slip on a phone opens from the tabs. The reminder can arrive on top of it: then only the
   // reminder has the keyboard, and the slip gets it back afterwards.
   await goto(page, 'sports');
@@ -692,6 +730,22 @@ if (scenario === 'flows') {
       legs: document.querySelectorAll('.dialog .leg').length,
     };
   });
+  // "Place bet" sent while a reminder is due. Nothing is placed, the reminder comes up over the slip, and
+  // the slip is left as it was, with no refusal on it, ready to be placed once the reminder is answered.
+  await remindNow(page, { tellPage: false });
+  await page.evaluate(() => [...document.querySelectorAll('.dialog .slip button')].find((b) => b.textContent.trim() === 'Place bet')?.click());
+  await sleep(400);
+  hold(await dialogUp(page, 'A moment to check in') && await dialogUp(page, 'Your bet slip'), '"Place bet" sent while a reminder was due should bring the reminder up over the slip');
+  let heldSlip = await slipSays();
+  hold(heldSlip.legs === 1 && !heldSlip.alert && !(await page.evaluate(() => /Bet placed/.test(document.querySelector('.dialog .slip').textContent))), `a bet sent while a reminder was due should not be placed, and the slip should show no refusal: ${JSON.stringify(heldSlip)}`);
+  await shot(page, 'f-reminder-hold-slip');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await sleep(500);
+  heldSlip = await slipSays();
+  hold(!(await dialogUp(page, 'A moment to check in')) && await focusInDialog(page), `once the reminder is answered the keyboard should be back in the slip, it was on "${await focusName(page)}"`);
+  hold(heldSlip.legs === 1 && !heldSlip.alert && heldSlip.button && !heldSlip.button.off && !heldSlip.button.gone, `once the reminder is answered the slip should be as it was, ready to place: ${JSON.stringify(heldSlip)}`);
+
   const quoted = await slipSays();
   paused(/^\d+\.\d\d$/.test(quoted.price || '') && quoted.button && !quoted.button.off && !quoted.button.gone && !quoted.button.because, `slip: before the pause it should show a price and a live "Place bet": ${JSON.stringify(quoted)}`);
   await page.evaluate(() => [...document.querySelectorAll('.dialog .slip button')].find((b) => b.textContent.trim() === 'Place bet')?.focus());

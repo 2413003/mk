@@ -7,7 +7,7 @@ import {
   GAMES, E4, configFor, settleInstant, maxStakeFor, payoutOf, PLINKO_ROWS, RISKS, plinkoTable, kenoTable,
   minesMultE4, blackjackTotal, hiloChoices, crashMultiplierE2, crashDurationMs, GameError,
 } from '../web/shared/games.js';
-import { planLimitChange, confirmLimitChange, pacingWaitMs, accountBlock, ageOn, reminderMinutes, PROFILES, DAY, HOUR, MIN } from '../web/shared/rules.js';
+import { planLimitChange, confirmLimitChange, pacingWaitMs, accountBlock, ageOn, reminderMinutes, reminderDueAt, reminderHold, PROFILES, DAY, HOUR, MIN } from '../web/shared/rules.js';
 import { fmt, parseAmount, fmtMult } from '../web/shared/money.js';
 import { prng, createBoard, advanceBoard, legState, syncLeg, quoteLeg, settleLeg, combinedPriceE3 } from '../web/shared/sportsmodel.js';
 import { verdictText, resultLine, roundLine, cardName, waitLine, pausedLine, resumedLine } from '../web/app/say.js';
@@ -223,6 +223,28 @@ test('reminders: the default is the shortest interval on offer, and it holds unt
   assert.equal(reminderMinutes(120, { realityCheck: { defaultMinutes: 15, optionsMinutes: [15, 30] } }), 15);
 });
 
+test('reminders: one that is due holds play from the moment it is due until it is answered', () => {
+  const started = Date.UTC(2026, 11, 19, 12);
+  for (const profile of Object.values(PROFILES)) {
+    const { defaultMinutes, optionsMinutes } = profile.realityCheck;
+    const longest = Math.max(...optionsMinutes);
+    const due = started + defaultMinutes * MIN;
+    assert.equal(reminderDueAt(started, null, profile), due, `${profile.code}: the first reminder is due one default interval into the session`);
+    assert.equal(reminderDueAt(started, longest, profile), started + longest * MIN, `${profile.code}: or one interval of the player's choosing`);
+    assert.equal(reminderHold(started, null, started, profile), null, `${profile.code}: nothing waits at the start of a session`);
+    assert.equal(reminderHold(started, null, due - 1, profile), null, `${profile.code}: nor a millisecond before the reminder is due`);
+    const hold = reminderHold(started, null, due, profile);
+    assert.deepEqual({ code: hold.code, dueAt: hold.dueAt }, { code: 'REMINDER_DUE', dueAt: due }, `${profile.code}: play is held from the moment it is due`);
+    assert.match(hold.message, /^A reminder is waiting for your answer\. Nothing has been staked\. Answer it, then try again\.$/);
+    assert.equal(reminderHold(started, null, due + 30 * DAY, profile)?.dueAt, due, `${profile.code}: and stays held for as long as the answer takes`);
+    if (longest > defaultMinutes) assert.equal(reminderHold(started, longest, due, profile), null, `${profile.code}: a longer interval the player chose is not due yet`);
+    // An answer lifts the hold, and the next reminder is timed from the answer.
+    const answered = due + 90_000;
+    assert.equal(reminderHold(answered, null, answered, profile), null);
+    assert.equal(reminderHold(answered, null, answered + defaultMinutes * MIN, profile)?.dueAt, answered + defaultMinutes * MIN);
+  }
+});
+
 test('preview engine: reminders follow the same rule as the server, and a player stored before the default moved is put on it', async () => {
   const { createLocalApi } = await import('../web/local/engine.js');
   const { defaultMinutes, optionsMinutes } = GB.realityCheck;
@@ -259,6 +281,85 @@ test('preview engine: reminders follow the same rule as the server, and a player
     assert.equal('realityMinutes' in engines[2].snapshot().user, false, 'the old field is not stored again');
   } finally {
     for (const engine of engines) engine.stop();
+  }
+});
+
+test('preview engine: a reminder that is due holds play until it is answered, as on the server', async () => {
+  const { createLocalApi } = await import('../web/local/engine.js');
+  const { defaultMinutes } = GB.realityCheck;
+  // The test must not depend on the cards. Find a client seed whose first deal leaves a hand open, one that
+  // can be doubled, and start the engine on it.
+  const blackjack = GAMES.blackjack;
+  const fresh = createLocalApi();
+  const saved = fresh.snapshot();
+  fresh.stop();
+  let clientSeed = null;
+  for (let i = 0; i < 500 && !clientSeed; i++) {
+    const dealt = blackjack.start(makeRng(saved.seed.serverSeed, `hold-${i}`, 0), blackjack.normalize({}), configFor('blackjack'));
+    if (!dealt.done && blackjack.actions(dealt).includes('double')) clientSeed = `hold-${i}`;
+  }
+  assert.ok(clientSeed, 'a seed that deals an open hand');
+  const api = createLocalApi({ ...saved, seed: { ...saved.seed, clientSeed, nonce: 0 } });
+  try {
+    // Crash opens its first round a moment after the engine starts, and takes bets on it for eight seconds.
+    await new Promise((resolve) => {
+      const live = api.subscribe((msg) => { if (msg.type === 'crash' && msg.round?.phase === 'betting') { live.close(); resolve(); } });
+    });
+    const dice = { game: 'dice', stake: 100, params: { target: 50, direction: 'over' } };
+    // A match that has not started, the last to kick off: the engine's own ticker leaves it alone meanwhile.
+    const quiet = api._board().events.filter((e) => e.status === 'scheduled' && e.markets[0].selections.every((s) => s.open)).sort((a, b) => b.startsAt - a.startsAt)[0];
+    const slip = () => ({ kind: 'single', stake: 500, acceptChanges: true, legs: [{ eventId: quiet.id, market: quiet.markets[0].key, selection: quiet.markets[0].selections[0].key, priceE3: quiet.markets[0].selections[0].priceE3, line: quiet.markets[0].line }] });
+
+    // A hand dealt before the reminder falls due.
+    const { round: hand } = await api.call('casino.start', { game: 'blackjack', stake: 100, params: {} });
+    assert.equal(hand.status, 'open');
+    assert.ok(hand.actions.includes('double'));
+
+    // A full interval has gone by since the session began: the reminder is due and has not been answered.
+    api._session().realityAt = Date.now() - defaultMinutes * MIN;
+    const due = await api.call('auth.me');
+    assert.ok(due.now >= due.session.realityDueAt, 'the reminder is due');
+
+    // No stake on a new game, a new Crash round or a new bet is taken, and nothing is charged. The reminder
+    // is said first, whatever else would have stopped the game: here the hand is open and the pause
+    // between games is still running.
+    const held = (name, body) => assert.rejects(api.call(name, body), (err) => {
+      assert.equal(err.code, 'REMINDER_DUE', `${name}: ${err.code} ${err.message}`);
+      assert.equal(err.dueAt, due.session.realityDueAt, `${name} says since when the reminder has been waiting`);
+      assert.match(err.message, /^A reminder is waiting for your answer\. Nothing has been staked\./);
+      return true;
+    });
+    await held('crash.bet', { stake: 100 });
+    await held('casino.play', dice);
+    await held('casino.start', { game: 'mines', stake: 100, params: { mines: 3 } });
+    await held('sports.place', slip());
+    let me = await api.call('auth.me');
+    assert.equal(me.user.balance, due.user.balance, 'nothing is charged');
+    assert.equal(me.session.staked, due.session.staked, 'and nothing is added to the session');
+    assert.equal((await api.call('crash.state')).myBet, null);
+    assert.equal((await api.call('sports.bets')).length, 0);
+    assert.equal((await api.call('casino.history')).length, 0);
+
+    // The hand that was already open can be finished, and doubling it takes its extra stake.
+    const doubled = await api.call('casino.act', { roundId: hand.id, action: { type: 'double' } });
+    assert.equal(doubled.round.status, 'settled');
+    assert.equal(doubled.round.stake, 200);
+    assert.equal(doubled.balance, due.user.balance - 100 + doubled.round.payout);
+    // Taking credits out is never held.
+    assert.equal((await api.call('cashier.withdraw', { amount: 1000 })).balance, doubled.balance - 1000);
+
+    // The hold lasts until the answer. After it, a bet is taken, and a game is held by nothing but the
+    // usual pause between games.
+    await held('casino.play', dice);
+    const answered = await api.call('limits.acknowledge');
+    assert.ok(answered.session.realityDueAt >= due.now + defaultMinutes * MIN, 'the next reminder is a full interval after the answer');
+    const placed = await api.call('sports.place', slip());
+    assert.equal(placed.bets.length, 1);
+    assert.equal(placed.balance, doubled.balance - 1000 - 500);
+    const next = await api.call('casino.play', dice).then(() => 'played', (err) => err.code);
+    assert.ok(next === 'played' || next === 'TOO_SOON', `after the answer a game should be held by nothing but the pause between games: ${next}`);
+  } finally {
+    api.stop();
   }
 });
 

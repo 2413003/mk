@@ -297,7 +297,7 @@ export function Limits() {
 
     <section class="section">
       <h2>Reminders</h2>
-      <p class="muted small">A pause that shows how long you have played and where you stand. It stays up until you answer it.</p>
+      <p class="muted small">A pause that shows how long you have played and where you stand. It stays up until you answer it. Until you do, no new game can start and no new bet is taken.</p>
       <${Seg} label="Reminder interval" value=${user.realityMinutes} onChange=${(minutes) => act('limits.reminder', { minutes }, () => toast(`A reminder will come every ${gapText(minutes)}.`))} options=${profile.realityCheck.optionsMinutes.map((m) => [m, m < 60 ? `${m} min` : `${m / 60} h`])} />
       <p class="muted small">A reminder comes every ${gapText(profile.realityCheck.defaultMinutes)} unless you choose another interval. Your choice is kept for later visits. Each reminder is timed from the start of your session, or from your answer to the one before.</p>
     </section>
@@ -341,10 +341,27 @@ export function Limits() {
 // It arrives unasked, often while a game button has the keyboard. So it opens with the keyboard on its
 // title, not on an answer: a key already on its way presses nothing, and the answer takes a press of
 // its own. It has no way to close but its answers, and nothing behind it can be used until then.
+// The hold does not rest on this dialog alone. From the moment a reminder is due the server, or the
+// preview engine, takes no stake on a new game or bet until it is answered (reminderHold in rules.js).
+// So the dialog comes up at that moment, on a timer set for it, and a stake refused for that reason
+// brings it up as well (call in state.js). The slow tick is a fallback for a device that was asleep.
 export function RealityCheck() {
   const s = useStore();
   useTick(5000, !!s.session);
   const ses = s.session;
+  const [, redraw] = useState(0);
+  useEffect(() => {
+    if (!ses) return undefined;
+    let timer = 0;
+    // Wake when the reminder is due. If the clock has been corrected meanwhile and it is not due yet, wait again.
+    const wake = (draw) => {
+      const wait = ses.realityDueAt - now();
+      if (wait > 0) timer = setTimeout(() => wake(true), Math.min(wait + 20, 2 ** 31 - 1));
+      else if (draw) redraw((n) => n + 1);
+    };
+    wake(false);
+    return () => clearTimeout(timer);
+  }, [ses?.realityDueAt]);
   if (!ses || !s.user || now() < ses.realityDueAt) return null;
   const answer = async () => { try { applyMe(await call('limits.acknowledge')); } catch { /* try again on the next tick */ } };
   return html`<${Dialog} title="A moment to check in" startAt="title" describedBy="reminder-time">

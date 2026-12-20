@@ -1,6 +1,6 @@
 // The ledger, the safer-gambling limits that guard it, and the cashier.
 
-import { PERIOD_MS, planLimitChange, confirmLimitChange, accountBlock, HOUR } from '../../web/shared/rules.js';
+import { PERIOD_MS, planLimitChange, confirmLimitChange, accountBlock, reminderHold, HOUR } from '../../web/shared/rules.js';
 import { fmt } from '../../web/shared/money.js';
 import { AppError, newId, lockUser, mapUser } from '../lib/util.js';
 
@@ -144,6 +144,19 @@ export function createLimits({ db, clock, config, audit }) {
     }
   }
 
+  // A reminder that is due holds play until the player answers it (reminderHold in rules.js). Asked
+  // inside the transaction of every stake on a new casino game or Crash round and every new sports bet,
+  // so the hold is kept here and not only by the page that shows the reminder. The reminder belongs to
+  // the session the request came in on: it is timed from that session's start, or from the last answer
+  // given in it. It is not asked for a move in a round already open (casino.act), for leaving a Crash
+  // round, or for a withdrawal.
+  async function assertReminderAnswered(q, user, sessionId, now) {
+    const [row] = await q('SELECT reality_at FROM sessions WHERE id = $1', [sessionId]);
+    if (!row) throw new AppError('NOT_SIGNED_IN', 'Sign in to continue.', { status: 401 }); // the session ended while the request was on its way
+    const hold = reminderHold(row.reality_at, user.reminderChoice, now, profile);
+    if (hold) throw new AppError(hold.code, hold.message, { status: 409, dueAt: hold.dueAt });
+  }
+
   async function takeBreak(userId, { hours }, ctx) {
     if (!profile.timeOut.optionsHours.includes(hours)) throw new AppError('BAD_BREAK', 'Choose one of the break lengths offered.');
     const until = clock.now() + hours * HOUR;
@@ -200,7 +213,7 @@ export function createLimits({ db, clock, config, audit }) {
     return clean;
   }
 
-  return { view, set, confirm, cancelPending, declineLimit, assertDeposit, assertStake, assertCanPlay, takeBreak, selfExclude, requestReturn, setRealityCheck, ackRealityCheck, setMarketing, used };
+  return { view, set, confirm, cancelPending, declineLimit, assertDeposit, assertStake, assertCanPlay, assertReminderAnswered, takeBreak, selfExclude, requestReturn, setRealityCheck, ackRealityCheck, setMarketing, used };
 }
 
 // ---- Cashier -----------------------------------------------------------------------------------

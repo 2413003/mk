@@ -39,4 +39,7 @@ runs the tests alone; say so when you report.
   pauses prices, a match ends, a round runs long. In `tools/shots.js`, pick prices with `pickQuiet` (matches
   that have not started) and place with `placeBet`; to check a state the feed reaches by chance, set it
   (`pausePrices`, `remindNow`) instead of waiting for it.
+- A reminder that is due holds every new stake, on the server and in the preview engine. A test that winds
+  the clock on by a quarter of an hour or more has its player answer the reminder (`limits.acknowledge`)
+  before staking again. The run-through makes one due with `remindNow`, which tells the engine as well as the page.
 - Record every change in the Log in `IMPROVEMENTS.md` and tick its backlog item.

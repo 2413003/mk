@@ -126,6 +126,7 @@ export function createSports({ db, clock, config, ledger, limits, bus }) {
       const out = await db.tx(async (q) => {
         const user = await lockUser(q, userId);
         limits.assertCanPlay(user, now);
+        await limits.assertReminderAnswered(q, user, sessionId, now); // no new bet while a reminder waits for its answer
         await limits.assertStake(q, user, total, now);
         const placed = [];
         let balance = user.balance;

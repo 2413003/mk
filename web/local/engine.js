@@ -5,7 +5,7 @@
 
 import { makeRng, commit, randomHex, buildChain, crashPointE2 } from '../shared/fair.js';
 import { GAMES, GAME_ORDER, CRASH, configFor, settleInstant, checkStake, roundPayout, payoutOf, crashMultiplierE2, crashDurationMs, gameMeta, GameError } from '../shared/games.js';
-import { profileFor, PERIOD_MS, planLimitChange, confirmLimitChange, pacingWaitMs, accountBlock, reminderMinutes, HOUR, DAY, RuleError } from '../shared/rules.js';
+import { profileFor, PERIOD_MS, planLimitChange, confirmLimitChange, pacingWaitMs, accountBlock, reminderMinutes, reminderDueAt, reminderHold, HOUR, DAY, RuleError } from '../shared/rules.js';
 import { DEMO_CURRENCY, fmt } from '../shared/money.js';
 import { prng, createBoard, advanceBoard, publicEvent, legState, quoteLeg, settleLeg, combinedPriceE3, potentialReturn, scoreLine, SLIP_RULES, SPORTS } from '../shared/sportsmodel.js';
 import { ApiError } from '../app/api.js';
@@ -116,8 +116,15 @@ export function createLocalApi(saved) {
       if (sofar + stake > row.amount) fail('LOSS_LIMIT', `That stake could take you past your loss limit for the ${period}. You have ${fmt(Math.max(0, row.amount - sofar))} of it left.`, { period, room: Math.max(0, row.amount - sofar) });
     }
   }
+  // A reminder that is due holds play until it is answered, as on the server (reminderHold in rules.js):
+  // no stake on a new casino game or Crash round and no new sports bet. A round already open is not held.
+  function assertReminderAnswered() {
+    const hold = reminderHold(session.realityAt, S.user.reminderChoice, now(), profile);
+    if (hold) fail(hold.code, hold.message, { dueAt: hold.dueAt });
+  }
   function admit(stake) {
     assertCanPlay();
+    assertReminderAnswered();
     const wait = pacingWaitMs(S.user.lastCycleAt, now(), profile);
     if (wait > 0) fail('TOO_SOON', 'The next game can start in a moment.', { waitMs: wait });
     if (S.open) fail('ROUND_OPEN', `Finish your open ${GAMES[S.open.game].name} round first.`, { game: S.open.game });
@@ -141,7 +148,7 @@ export function createLocalApi(saved) {
   };
   const me = () => ({
     user: publicUser(),
-    session: { startedAt: session.startedAt, staked: session.staked, returned: session.returned, net: session.returned - session.staked, realityDueAt: session.realityAt + reminderMinutes(S.user.reminderChoice, profile) * 60000 },
+    session: { startedAt: session.startedAt, staked: session.staked, returned: session.returned, net: session.returned - session.staked, realityDueAt: reminderDueAt(session.realityAt, S.user.reminderChoice, profile) },
     now: now(),
   });
   const config = () => ({
@@ -408,7 +415,7 @@ export function createLocalApi(saved) {
       if (extraUnits > 0) {
         if (!game.actions(state).includes(action.type)) fail('BAD_ACTION', 'That move is not available now.');
         const extra = row.baseStake * extraUnits;
-        assertCanPlay(); assertStake(extra);
+        assertCanPlay(); assertStake(extra); // the round is already open, so a waiting reminder does not hold a double
         post('stake', -extra, 'house:casino', row.id, `${game.name} (double)`);
         row.stake += extra; session.staked += extra;
       }
@@ -439,6 +446,7 @@ export function createLocalApi(saved) {
       if (!r || r.phase !== 'betting') fail('BETTING_CLOSED', 'Betting on this round has closed. Join the next one.');
       if (crash.myBet && crash.myBet.roundId === r.id) fail('ALREADY_IN', 'You already have a bet on this round.');
       assertCanPlay();
+      assertReminderAnswered();
       const wait = pacingWaitMs(S.user.lastCycleAt, now(), profile);
       if (wait > 0) fail('TOO_SOON', 'The next game can start in a moment.', { waitMs: wait });
       if (S.open) fail('ROUND_OPEN', 'Finish your open round in another game first.', { game: S.open.game });
@@ -492,7 +500,7 @@ export function createLocalApi(saved) {
       const legs = quotes.map((q) => ({ ...q, status: 'open' }));
       const groups = kind === 'acca' ? [legs] : legs.map((l) => [l]);
       const total = stake * groups.length;
-      assertCanPlay(); assertStake(total);
+      assertCanPlay(); assertReminderAnswered(); assertStake(total);
       if (S.user.balance < total) fail('NOT_ENOUGH', 'There is not enough in your balance for that.');
       const placed = groups.map((group) => {
         const id = newId('t');
@@ -606,6 +614,7 @@ export function createLocalApi(saved) {
     return { reopen() {}, close() { listeners.delete(handler); } };
   }
 
-  // _board is for the tests and the run-through, as it is on the server's sports service.
-  return { mode: 'preview', call, subscribe, snapshot, stop() { clearInterval(crashTimer); clearInterval(sportsTimer); }, _board: () => board };
+  // _board is for the tests and the run-through, as it is on the server's sports service. _session lets
+  // them make a reminder due without waiting a quarter of an hour for it.
+  return { mode: 'preview', call, subscribe, snapshot, stop() { clearInterval(crashTimer); clearInterval(sportsTimer); }, _board: () => board, _session: () => session };
 }

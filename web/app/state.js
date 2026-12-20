@@ -62,9 +62,17 @@ export async function call(name, body) {
     return await state.api.call(name, body);
   } catch (err) {
     if (err.code === 'NOT_SIGNED_IN' && state.user) { set({ user: null, session: null }); go('signin'); }
+    // A stake was refused because a reminder is waiting for its answer. Put the reminder on screen now,
+    // whatever this device's clock says.
+    if (heldByReminder(err) && state.session) set({ session: { ...state.session, realityDueAt: Math.min(err.dueAt ?? 0, now()) } });
     throw err;
   }
 }
+
+// Was this call refused because a reminder is waiting? The reminder is then on screen (see call), and it
+// is the whole message: a page shows no error line of its own for it, which would only be left behind
+// once the reminder is answered.
+export const heldByReminder = (err) => err?.code === 'REMINDER_DUE';
 
 export async function refresh() {
   applyMe(await state.api.call('auth.me'));

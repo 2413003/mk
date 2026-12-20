@@ -40,7 +40,8 @@ export const PROFILES = {
       increaseCoolingOffMs: 24 * HOUR,  // lowering a limit is immediate; raising or removing waits a day
     },
     // Reminders. A player who has not chosen an interval gets the default, and the default is the
-    // shortest interval on offer. See reminderMinutes() below.
+    // shortest interval on offer. See reminderMinutes() below. One that is due holds play until it is
+    // answered: see reminderHold().
     realityCheck: { defaultMinutes: 15, optionsMinutes: [15, 30, 60, 120] },
     timeOut: { optionsHours: [24, 72, 168, 336, 720, 1008] }, // up to six weeks
     selfExclusion: { optionsMonths: [6, 12, 24, 60], returnCoolingOffMs: 24 * HOUR },
@@ -103,6 +104,23 @@ export function confirmLimitChange(current, now) {
 export function reminderMinutes(choice, profile) {
   const { defaultMinutes, optionsMinutes } = profile.realityCheck;
   return optionsMinutes.includes(choice) ? choice : defaultMinutes;
+}
+
+// When the next reminder falls due: one interval after `answeredAt`, which is the start of the session
+// until the player has answered a reminder, and their latest answer after that.
+export function reminderDueAt(answeredAt, choice, profile) {
+  return answeredAt + reminderMinutes(choice, profile) * MIN;
+}
+
+// A reminder that is due and has not been answered holds play. Returns null when nothing is waiting, or
+// the reason no stake is taken. The server and the preview engine ask this before they take a stake on
+// a new casino game or Crash round, or a new sports bet, so the hold does not depend on the page that
+// shows the reminder. It is not asked for a round that is already open: a move in it, the extra stake a
+// blackjack double needs, and leaving a Crash round all go ahead, and so does a withdrawal.
+export function reminderHold(answeredAt, choice, now, profile) {
+  const dueAt = reminderDueAt(answeredAt, choice, profile);
+  if (now < dueAt) return null;
+  return { code: 'REMINDER_DUE', message: 'A reminder is waiting for your answer. Nothing has been staked. Answer it, then try again.', dueAt };
 }
 
 export function pacingWaitMs(lastCycleAt, now, profile) {

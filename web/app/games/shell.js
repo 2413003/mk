@@ -3,7 +3,7 @@
 import { html, useState, useEffect, useRef } from '../../vendor/htm-preact.js';
 import { parseAmount, fmt, fmtPct } from '../../shared/money.js';
 import { gameMeta, GAMES } from '../../shared/games.js';
-import { state, set, call, now, say, setBalance, bumpSession, readyToPlay, useStore, useRemembered } from '../state.js';
+import { state, set, call, now, say, setBalance, bumpSession, readyToPlay, heldByReminder, useStore, useRemembered } from '../state.js';
 import { Stub, checkBet, AmountField, onePress } from '../ui.js';
 import { resultLine, roundLine } from '../say.js';
 
@@ -27,6 +27,7 @@ export function useCasino(gameId) {
   const stakeError = Number.isNaN(stake) ? 'Enter an amount such as 1.50.' : null;
 
   function fail(err) {
+    if (heldByReminder(err)) return; // the reminder is on screen, and says it for itself
     if (err.code === 'TOO_SOON' && err.waitMs) set({ nextAt: now() + err.waitMs });
     if (err.code === 'ROUND_OPEN' && err.game) set({ openRound: err.game });
     setError(err.message);

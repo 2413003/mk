@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { publicConfig } from './config.js';
 import { AppError } from './lib/util.js';
 import { GameError } from '../web/shared/games.js';
-import { RuleError, reminderMinutes } from '../web/shared/rules.js';
+import { RuleError, reminderDueAt } from '../web/shared/rules.js';
 
 const webDir = fileURLToPath(new URL('../web', import.meta.url));
 const COOKIE = 'cf_sid';
@@ -75,7 +75,7 @@ export function createApp(core) {
     const s = ctx.session;
     return {
       startedAt: s.startedAt, staked: s.staked, returned: s.returned, net: s.returned - s.staked,
-      realityDueAt: s.realityAt + reminderMinutes(ctx.user.reminderChoice, config.profile) * 60000,
+      realityDueAt: reminderDueAt(s.realityAt, ctx.user.reminderChoice, config.profile), // from then on no new stake is taken until it is answered
     };
   };
 

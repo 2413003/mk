@@ -3,7 +3,7 @@
 import { html, useState, useEffect, useRef } from '../../vendor/htm-preact.js';
 import { CRASH, crashMultiplierE2, checkStake } from '../../shared/games.js';
 import { fmt, parseAmount } from '../../shared/money.js';
-import { state, set, call, now, say, setBalance, bumpSession, readyToPlay, useStore, useRemembered, useTick } from '../state.js';
+import { state, set, call, now, say, setBalance, bumpSession, readyToPlay, heldByReminder, useStore, useRemembered, useTick } from '../state.js';
 import { AmountField, Field, PaceButton, Verdict } from '../ui.js';
 import { GamePage, cssVar } from './shell.js';
 import { Facts } from './instant.js';
@@ -105,7 +105,7 @@ export function Crash() {
       say(`You are in round ${out.bet.roundId} for ${fmt(stake)}.`);
     } catch (err) {
       if (err.code === 'TOO_SOON' && err.waitMs) set({ nextAt: now() + err.waitMs });
-      setError(err.message);
+      if (!heldByReminder(err)) setError(err.message); // a waiting reminder is on screen and says it for itself
     } finally { setBusy(false); }
   }
 

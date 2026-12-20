@@ -86,9 +86,12 @@ export function createCasino({ db, clock, config, ledger, limits, fair, settings
   const profile = config.profile;
 
   // Checks shared by every way of starting a casino game. Runs inside the bet's transaction.
-  async function admit(q, userId, stake, now) {
+  // The account comes first (a break, an exclusion, identity), then a reminder that is waiting for its
+  // answer: the player is told of that before the pause between games, an open round or a loss limit.
+  async function admit(q, userId, sessionId, stake, now) {
     const user = await lockUser(q, userId);
     limits.assertCanPlay(user, now);
+    await limits.assertReminderAnswered(q, user, sessionId, now);
     const wait = pacingWaitMs(user.lastCycleAt, now, profile);
     if (wait > 0) throw new AppError('TOO_SOON', 'The next game can start in a moment.', { status: 429, waitMs: wait });
     if (profile.casino.oneGameAtATime) {
@@ -127,7 +130,7 @@ export function createCasino({ db, clock, config, ledger, limits, fair, settings
       const params = game.normalize(input.params);
       const stake = game.stakeOf ? game.stakeOf(params) : input.stake;
       checkStake(stake, cfg);
-      await admit(q, userId, stake, now);
+      await admit(q, userId, sessionId, stake, now);
       const seed = await fair.take(q, userId);
       const out = settleInstant(game.id, makeRng(seed.serverSeed, seed.clientSeed, seed.nonce), input.params, stake, cfg);
       const id = newId('b');
@@ -174,7 +177,7 @@ export function createCasino({ db, clock, config, ledger, limits, fair, settings
       const params = game.normalize(input.params);
       const stake = input.stake;
       checkStake(stake, cfg);
-      await admit(q, userId, stake, now);
+      await admit(q, userId, sessionId, stake, now);
       const seed = await fair.take(q, userId);
       const state = game.start(makeRng(seed.serverSeed, seed.clientSeed, seed.nonce), params, cfg);
       const row = { id: newId('b'), user_id: userId, session_id: sessionId, game: game.id, base_stake: stake, stake, created_at: now };
@@ -209,6 +212,8 @@ export function createCasino({ db, clock, config, ledger, limits, fair, settings
       if (extraUnits > 0) {
         if (!game.actions(state).includes(action.type)) throw new AppError('BAD_ACTION', 'That move is not available now.');
         const extra = row.base_stake * extraUnits;
+        // The round is already open, so a reminder that is waiting does not hold this stake: a hand
+        // that has been dealt can be doubled. Breaks, exclusion and loss limits still apply to it.
         limits.assertCanPlay(user, now);
         await limits.assertStake(q, user, extra, now);
         balance = await ledger.post(q, { userId, type: 'stake', amount: -extra, contra: 'house:casino', ref: row.id, memo: `${game.name} (double)`, at: now });

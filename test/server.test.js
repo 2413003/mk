@@ -242,6 +242,10 @@ test('crash: rounds run on the committed chain, bets settle, automatic exits pay
   let wins = 0, losses = 0;
   try {
     for (let i = 0; i < 6; i++) {
+      // Each round winds the clock on by more than three minutes, so a reminder falls due part-way through
+      // the six, and a reminder that is due holds the next bet. The players answer theirs, as the page asks.
+      await a.ok('limits.acknowledge');
+      await b.ok('limits.acknowledge');
       await core.crash.step(); // open betting
       let st = await a.ok('crash.state');
       assert.equal(st.round.phase, 'betting');
@@ -437,6 +441,98 @@ test('reminders: a database from before the default moved keeps its players and 
   await p.ok('limits.reminder', { minutes: 60 });
   await core.db.exec(schema);
   assert.equal((await p.ok('auth.me')).user.realityMinutes, 60);
+});
+
+test('reminders: one that is due holds play until it is answered; a round already open can be finished, and a withdrawal is never held', async () => {
+  const { defaultMinutes } = core.config.profile.realityCheck;
+  const p = await newPlayer();
+  const dice = { game: 'dice', stake: 100, params: { target: 50, direction: 'over' } };
+  const ev = core.sports._board().events.find((e) => e.status !== 'finished' && e.suspended === 0 && e.markets[0].selections.every((s) => s.open));
+  const slip = () => ({ kind: 'single', stake: 500, acceptChanges: true, legs: [{ eventId: ev.id, market: ev.markets[0].key, selection: ev.markets[0].selections[0].key, priceE3: ev.markets[0].selections[0].priceE3, line: ev.markets[0].line }] });
+
+  // Before a reminder is due, play is taken as usual. Deal blackjack until a hand is left open.
+  await p.ok('casino.play', dice);
+  let hand;
+  do { hand = (await p.ok('casino.start', { game: 'blackjack', stake: 100, params: {} })).round; } while (hand.status !== 'open');
+  assert.ok(hand.actions.includes('double'));
+
+  core.clock.advance(defaultMinutes * MIN + 1000);
+  const due = await p.ok('auth.me');
+  assert.ok(due.now >= due.session.realityDueAt, 'the reminder is due');
+  const settled = (await p.ok('casino.history', { limit: 100 })).length;
+
+  // No stake on a new game or a new bet is taken, and nothing is charged. The reminder is said first,
+  // whatever else would have stopped the game: here the hand is still open.
+  for (const [name, body] of [['casino.play', dice], ['casino.start', { game: 'mines', stake: 100, params: { mines: 3 } }], ['sports.place', slip()]]) {
+    const refused = await p.call(name, body);
+    assert.equal(refused.error?.code, 'REMINDER_DUE', `${name}: ${JSON.stringify(refused.error || refused.data)}`);
+    assert.equal(refused.status, 409, name);
+    assert.equal(refused.error.dueAt, due.session.realityDueAt, `${name} says since when the reminder has been waiting`);
+    assert.match(refused.error.message, /^A reminder is waiting for your answer\. Nothing has been staked\./);
+  }
+  const still = await p.ok('auth.me');
+  assert.equal(still.user.balance, due.user.balance, 'nothing is charged');
+  assert.equal(still.session.staked, due.session.staked, 'and nothing is added to the session');
+  assert.equal((await p.ok('sports.bets')).length, 0);
+  assert.equal((await p.ok('casino.history', { limit: 100 })).length, settled);
+
+  // The hand dealt before the reminder fell due can be finished, and doubling it takes its extra stake.
+  const doubled = await p.ok('casino.act', { roundId: hand.id, action: { type: 'double' } });
+  assert.equal(doubled.round.status, 'settled');
+  assert.equal(doubled.round.stake, 200);
+  assert.equal(doubled.balance, due.user.balance - 100 + doubled.round.payout);
+  // Taking credits out is never held.
+  assert.equal((await p.ok('cashier.withdraw', { amount: 1000 })).balance, doubled.balance - 1000);
+
+  // The hold lasts until the reminder is answered, however long that takes. Then play is taken again.
+  core.clock.advance(HOUR);
+  await p.fail('casino.play', dice, 'REMINDER_DUE');
+  const answered = await p.ok('limits.acknowledge');
+  assert.ok(answered.session.realityDueAt >= answered.now + defaultMinutes * MIN - 1000, 'the next reminder is a full interval after the answer');
+  await p.ok('casino.play', dice);
+  assert.equal((await p.ok('sports.place', slip())).bets.length, 1);
+
+  // Crash. A bet on a new round waits for the answer too. Leaving a round already in flight never does.
+  // The rounds are stepped by hand, with the clock wound forward past each wait, as in the Crash test above.
+  const realNow = Date.now;
+  const round = () => core.crash._round();
+  let skew = Math.max(0, Math.max(round()?.bettingEndsAt ?? 0, round()?.endsAt ?? 0, round()?.endedAt ?? 0) - realNow());
+  Date.now = () => realNow() + skew;
+  const fly = async () => { skew += 130; await core.crash.step(); };     // betting closes and the round takes off
+  const land = async () => { skew += 200000; await core.crash.step(); }; // longer than any round can last
+  const open = async () => { skew += 1000; await core.crash.step(); };   // past the pause between rounds
+  try {
+    // Bring Crash to betting on a fresh round, whatever state an earlier test left it in.
+    if (round()?.phase === 'betting') await fly();
+    if (round()?.phase === 'running') await land();
+    await open();
+    assert.equal(round().phase, 'betting');
+    await p.ok('limits.acknowledge');
+    await p.ok('crash.bet', { stake: 100 });
+    core.clock.advance(defaultMinutes * MIN + 1000); // the reminder falls due with the bet on the round
+    const flying = await p.ok('auth.me');
+    assert.ok(flying.now >= flying.session.realityDueAt, 'the reminder is due again');
+    await fly();
+    assert.equal(round().phase, 'running');
+    skew += 150;
+    const left = await p.call('crash.cashout');
+    assert.ok(left.ok || left.error.code === 'TOO_LATE', `leaving a round in flight is not held by a reminder: ${JSON.stringify(left.error)}`);
+    await land();
+    await open();
+    assert.equal(round().phase, 'betting');
+    const before = (await p.ok('auth.me')).user.balance;
+    const refused = await p.fail('crash.bet', { stake: 100 }, 'REMINDER_DUE');
+    assert.equal(refused.dueAt, flying.session.realityDueAt);
+    assert.equal((await p.ok('auth.me')).user.balance, before, 'nothing is charged');
+    assert.equal((await p.ok('crash.state')).myBet, null);
+    await p.ok('limits.acknowledge');
+    assert.equal((await p.ok('crash.bet', { stake: 100 })).balance, before - 100);
+    await fly();
+    await land(); // so no bet is left open
+    assert.equal(round().phase, 'ended');
+  } finally {
+    Date.now = realNow;
+  }
 });
 
 test('operator desk: staff only, changes are audited, and the books balance', async () => {
